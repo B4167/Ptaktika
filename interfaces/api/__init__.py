@@ -1,0 +1,7 @@
+from fastapi import APIRouter
+
+from .user_router import router as user_router
+
+router = APIRouter(prefix="/api", tags=["api"])
+
+router.include_router(user_router, tags=["user"])
