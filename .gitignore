@@ -1,1 +1,2 @@
 infrastructure/db/mysql_local.py
+logs/*.log

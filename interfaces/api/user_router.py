@@ -1,13 +1,22 @@
+import datetime
+import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from pymysql import Connection
+from starlette.responses import Response
 
 from application.services.user_service import UserService
 from infrastructure.db.mysql import mysql_conn
 
+from .user_deps import check_session
+
 router = APIRouter(prefix="/user", tags=["user"])
+
+class LogIn(BaseModel):
+    login: str
+    password: str
 
 
 class User(BaseModel):
@@ -26,25 +35,34 @@ class UserUpdate(BaseModel):
     password: Optional[str] = None
 
 
-@router.get("/get_users")
-async def get_users(limit: Optional[int] = 10, page: Optional[int] = 1,
-                    conn: Connection = Depends(mysql_conn)):
+@router.post("/login")
+async def login(resp: Response, user:LogIn, conn: Connection = Depends(mysql_conn)):
     service = UserService(conn)
-    users = service.get_all_users()
-    return {
-        "users": users,
-        "page": page,
-        "limit": limit,
-    }
+    res = service.authorization(login=user.login, password=user.password )
+    if res is None:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    else:
+        resp.status_code = 200
+        resp.set_cookie(key="session_id", value=res, httponly=True, expires=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1))
+        return resp
 
 
 @router.get("/get_user_by_id/{user_id}")
-async def get_user(user_id: int, conn: Connection = Depends(mysql_conn)):
+async def get_user(user_id: int, conn: Connection = Depends(mysql_conn), session = Depends(check_session)):
     service = UserService(conn)
     user = service.get_user_by_id(user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return {"user_id": user_id}
+
+
+@router.get("/get_users")
+async def get_users(limit: Optional[int] = 10, page: Optional[int] = 1,  conn: Connection = Depends(mysql_conn), session = Depends(check_session)):
+    service = UserService(conn)
+    users = service.get_all_users()
+    return {"users":users,
+            "page": page,
+            "limit": limit}
 
 
 @router.post("/create_user",

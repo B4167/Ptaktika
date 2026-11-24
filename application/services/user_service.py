@@ -4,11 +4,53 @@ import argon2
 import pymysql
 from pymysql import Connection
 
+from application.services.session_service import SessionService
+
 
 class UserService:
     def __init__(self, conn: Connection):
         self.connection = conn
         self.PH = argon2.PasswordHasher()
+        self.session_service = SessionService(conn)
+
+    def get_user_by_login(self, login: str) -> dict:
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+
+        cursor.execute(
+            """
+            SELECT
+                user_id,
+                user_first_name as first_name,
+                user_last_name as last_name,
+                user_login as login,
+                user_email as email,
+                user_password_hash as password
+            FROM users
+            where user_login = %s
+            """, (login,)
+        )
+
+        result = cursor.fetchone()
+        if result is None:
+            return None
+
+        return result
+
+    def authenticate(self, user: dict, password: str):
+        try:
+            res = self.PH.verify(user['password'], password)
+            return res
+        except argon2.exceptions.VerifyMismatchError:
+            return False
+
+    def authorization(self, login: str, password: str) -> Optional[str]:
+        user = self.get_user_by_login(login)
+        if user is None:
+            return None
+        if self.authenticate(user, password):
+            return self.session_service.create_session(user['user_id'])
+        else:
+            return None
 
     def get_user_by_id(self, user_id: int) -> Optional[dict]:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
