@@ -31,6 +31,17 @@ async def get_menu_items(conn: Connection = Depends(mysql_conn), session=Depends
     return {"menu_items": menu_items}
 
 
+@router.get("/get_menu_items_by_user/{user_id}")
+async def get_menu_items_by_user(user_id: int,
+                                 conn: Connection = Depends(mysql_conn),
+                                 session=Depends(check_session)):
+    service = MenuService(conn)
+    menu_items = service.get_menu_items_by_user_id(user_id)
+    if menu_items is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"user_id": user_id, "menu_items": menu_items}
+
+
 @router.post("/create_menu_item",
              summary="Создаёт пункт меню",
              description="Эндпоинт, который создаёт новый пункт меню",

@@ -56,6 +56,40 @@ class MenuService:
         cursor.close()
         return list(menu_items)
 
+    def get_menu_items_by_user_id(self, user_id: int) -> Optional[list]:
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+
+        cursor.execute(
+            "SELECT user_id FROM users where user_id = %s", (user_id,)
+        )
+        if cursor.fetchone() is None:
+            cursor.close()
+            return None
+
+        cursor.execute(
+            """
+            SELECT
+                menu_items.menu_item_id,
+                menu_items.menu_item_name,
+                menu_items.menu_item_link,
+                menu_items.menu_item_order,
+                menu_items.menu_item_parent_id,
+                menu_items.icon_name,
+                menu_items.menu_item_is_hidden,
+                menu_items.menu_item_description,
+                menu_items.menu_item_sidebar_hidden
+            FROM menu_items
+            INNER JOIN users_menu_items
+                ON users_menu_items.menu_item_id = menu_items.menu_item_id
+            where users_menu_items.user_id = %s
+            ORDER BY menu_items.menu_item_order, menu_items.menu_item_id
+            """, (user_id,)
+        )
+
+        menu_items = cursor.fetchall()
+        cursor.close()
+        return list(menu_items)
+
     def create_menu_item(self, menu_item_name: str, menu_item_link: Optional[str],
                          menu_item_order: Optional[int], menu_item_parent_id: Optional[int],
                          icon_name: Optional[str], menu_item_is_hidden: bool,
