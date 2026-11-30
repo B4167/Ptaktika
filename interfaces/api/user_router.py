@@ -11,6 +11,7 @@ from application.services.user_service import UserService
 from infrastructure.db.mysql import mysql_conn
 
 from .user_deps import check_session
+from .role_deps import require_role
 
 router = APIRouter(prefix="/user", tags=["user"])
 
@@ -70,7 +71,8 @@ async def get_users(limit: Optional[int] = 10, page: Optional[int] = 1,  conn: C
              description="Эндпоинт, который создаёт нового пользователя",
              status_code=200,
              response_model=User)
-async def create_user(user: User, conn: Connection = Depends(mysql_conn)) -> Optional[User]:
+async def create_user(user: User, conn: Connection = Depends(mysql_conn),
+                      role=Depends(require_role("admin"))) -> Optional[User]:
     service = UserService(conn)
     created_user = service.create_user(
         user.first_name,

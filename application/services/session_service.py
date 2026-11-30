@@ -52,6 +52,20 @@ class SessionService:
         session = cursor.fetchone()
         return session["user_session_id"] if session else None
 
+    def get_user_id_by_session_id(self, session_id: str) -> Optional[int]:
+        cursor = self.conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute("""
+        SELECT user_id
+        FROM users_sessions
+            WHERE user_session_id = %s
+            AND now() < expires_at
+        LIMIT 1
+        """, (session_id,))
+
+        session = cursor.fetchone()
+        cursor.close()
+        return None if session is None else session["user_id"]
+
     def delete_session(self, session_id: str) -> str:
         cursor = self.conn.cursor(pymysql.cursors.DictCursor)
         cursor.execute("""
