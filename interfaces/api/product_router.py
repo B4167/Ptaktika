@@ -8,6 +8,8 @@ from application.services.product_service import ProductService
 from infrastructure.db.mysql import mysql_conn
 
 from .user_deps import check_session
+from .role_deps import require_role
+from domain.user.roles import UserRoles
 
 router = APIRouter(prefix="/product", tags=["product"])
 
@@ -28,7 +30,9 @@ class Product(BaseModel):
              status_code=200,
              response_model=Product)
 async def create_product(product: Product,
-                         conn: Connection = Depends(mysql_conn)) -> Optional[Product]:
+                         conn: Connection = Depends(mysql_conn),
+                         role=Depends(require_role(UserRoles.Administrator,
+                                                   UserRoles.Moderator))) -> Optional[Product]:
     service = ProductService(conn)
     created_product = service.create_product(
         product.product_name,
@@ -60,7 +64,9 @@ async def get_products(name: Optional[str] = Query(default=None,
             status_code=200,
             response_model=Product)
 async def update_product(product_id: int, product: Product,
-                         conn: Connection = Depends(mysql_conn)) -> Optional[Product]:
+                         conn: Connection = Depends(mysql_conn),
+                         role=Depends(require_role(UserRoles.Administrator,
+                                                   UserRoles.Moderator))) -> Optional[Product]:
     service = ProductService(conn)
     updated_product = service.update_product(
         product_id,
@@ -81,7 +87,9 @@ async def update_product(product_id: int, product: Product,
                description="Эндпоинт, который удаляет товар по ID",
                status_code=200)
 async def delete_product(product_id: int,
-                         conn: Connection = Depends(mysql_conn)):
+                         conn: Connection = Depends(mysql_conn),
+                         role=Depends(require_role(UserRoles.Administrator,
+                                                   UserRoles.Moderator))):
     service = ProductService(conn)
     deleted = service.delete_product(product_id)
     if not deleted:

@@ -1,11 +1,14 @@
 from fastapi import Cookie, HTTPException
 
+from domain.user.roles import UserRoles
 from infrastructure.db.mysql import get_async_conn
 from application.services.session_service import SessionService
 from application.services.role_service import RoleService
 
 
-def require_role(role_name: str):
+def require_role(*roles: UserRoles):
+    role_ids = [role.value for role in roles]
+
     def dependency(session_id: str | None = Cookie(default=None, alias="session_id")) -> str:
         if session_id is None:
             raise HTTPException(status_code=401, detail="user is not logged in")
@@ -15,7 +18,7 @@ def require_role(role_name: str):
             if user_id is None:
                 raise HTTPException(status_code=401, detail="invalid session_id")
 
-            if not RoleService(conn).user_has_role(user_id, role_name):
+            if not RoleService(conn).user_has_any_role(user_id, role_ids):
                 raise HTTPException(status_code=403, detail="У вас нет доступа к этому ресурсу")
 
             return session_id

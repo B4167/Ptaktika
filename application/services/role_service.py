@@ -143,6 +143,27 @@ class RoleService:
         cursor.close()
         return True
 
+    def user_has_any_role(self, user_id: int, role_ids: list) -> bool:
+        if not role_ids:
+            return False
+
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+        placeholders = ", ".join(["%s"] * len(role_ids))
+
+        cursor.execute(
+            f"""
+            SELECT roles.role_id
+            FROM roles
+            INNER JOIN users_roles ON users_roles.role_id = roles.role_id
+            where users_roles.user_id = %s AND roles.role_id IN ({placeholders})
+            LIMIT 1
+            """, (user_id, *role_ids)
+        )
+
+        role = cursor.fetchone()
+        cursor.close()
+        return role is not None
+
     def user_has_role(self, user_id: int, role_name: str) -> bool:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
 

@@ -12,6 +12,7 @@ from infrastructure.db.mysql import mysql_conn
 
 from .user_deps import check_session
 from .role_deps import require_role
+from domain.user.roles import UserRoles
 
 router = APIRouter(prefix="/user", tags=["user"])
 
@@ -72,7 +73,7 @@ async def get_users(limit: Optional[int] = 10, page: Optional[int] = 1,  conn: C
              status_code=200,
              response_model=User)
 async def create_user(user: User, conn: Connection = Depends(mysql_conn),
-                      role=Depends(require_role("admin"))) -> Optional[User]:
+                      role=Depends(require_role(UserRoles.Administrator))) -> Optional[User]:
     service = UserService(conn)
     created_user = service.create_user(
         user.first_name,
