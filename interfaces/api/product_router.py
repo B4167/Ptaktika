@@ -1,7 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymysql import Connection
 
 from application.services.product_service import ProductService
@@ -16,11 +16,11 @@ router = APIRouter(prefix="/product", tags=["product"])
 
 class Product(BaseModel):
     product_id: Optional[int] = None
-    product_name: str
-    product_description: Optional[str] = None
-    product_category: Optional[str] = None
-    product_price: float
-    product_stock: int = 0
+    product_name: str = Field(min_length=1, max_length=255)
+    product_description: Optional[str] = Field(default=None, max_length=255)
+    product_category: Optional[str] = Field(default=None, max_length=100)
+    product_price: float = Field(ge=0, le=99999999.99, allow_inf_nan=False)
+    product_stock: int = Field(default=0, ge=0, le=2147483647)
     product_is_available: bool = True
 
 

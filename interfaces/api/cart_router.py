@@ -1,7 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymysql import Connection
 
 from application.services.cart_service import CartService
@@ -13,8 +13,12 @@ router = APIRouter(prefix="/cart", tags=["cart"])
 
 
 class CartItem(BaseModel):
-    product_id: int
-    count: int = 1
+    product_id: int = Field(gt=0)
+    count: int = Field(default=1, gt=0, le=2147483647)
+
+
+class CartQuantity(BaseModel):
+    count: int = Field(gt=0, le=2147483647)
 
 
 @router.get("/get_cart",
@@ -48,7 +52,7 @@ async def add_to_cart(item: CartItem,
             summary="Изменение количества товара в корзине",
             description="Эндпоинт, который меняет количество товара в корзине текущего пользователя",
             status_code=200)
-async def update_cart_item(product_id: int, item: CartItem,
+async def update_cart_item(product_id: int, item: CartQuantity,
                            user_id: int = Depends(get_current_user_id),
                            conn: Connection = Depends(mysql_conn)):
     service = CartService(conn)

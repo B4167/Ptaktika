@@ -1,7 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymysql import Connection
 
 from application.services.menu_service import MenuService
@@ -14,13 +14,13 @@ router = APIRouter(prefix="/menu", tags=["menu"])
 
 class MenuItem(BaseModel):
     menu_item_id: Optional[int] = None
-    menu_item_name: str
-    menu_item_link: Optional[str] = None
+    menu_item_name: str = Field(min_length=1, max_length=100)
+    menu_item_link: Optional[str] = Field(default=None, max_length=256)
     menu_item_order: Optional[int] = None
     menu_item_parent_id: Optional[int] = None
-    icon_name: Optional[str] = None
+    icon_name: Optional[str] = Field(default=None, max_length=255)
     menu_item_is_hidden: bool = False
-    menu_item_description: Optional[str] = None
+    menu_item_description: Optional[str] = Field(default=None, max_length=255)
     menu_item_sidebar_hidden: Optional[bool] = None
 
 

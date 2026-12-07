@@ -1,0 +1,225 @@
+"""Integration checks on an isolated copy of the local database.
+Run: python -m unittest discover -s tests -v
+"""
+import datetime
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+import unittest
+import urllib.error
+import urllib.request
+import uuid
+from http.cookiejar import CookieJar
+
+import argon2
+import pymysql
+
+from infrastructure.db.mysql_local import DB_CONFIG
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = 'ptaktika_test_' + uuid.uuid4().hex[:10]
+        cls.conn = pymysql.connect(**dict(DB_CONFIG, charset='utf8mb4'))
+        cls.process = None
+        try:
+            with cls.conn.cursor() as q:
+                q.execute('CREATE DATABASE `' + cls.db + '` CHARACTER SET utf8mb4')
+                q.execute('SHOW TABLES')
+                tables = [r[0] for r in q.fetchall()]
+                q.execute('SET FOREIGN_KEY_CHECKS=0')
+                for table in tables:
+                    q.execute('SHOW CREATE TABLE `' + table + '`')
+                    ddl = q.fetchone()[1]
+                    q.execute(ddl.replace('CREATE TABLE `' + table + '`',
+                                          'CREATE TABLE `' + cls.db + '`.`' + table + '`', 1))
+                    q.execute('INSERT INTO `' + cls.db + '`.`' + table + '` SELECT * FROM `' + table + '`')
+                q.execute('SET FOREIGN_KEY_CHECKS=1')
+                q.execute('USE `' + cls.db + '`')
+                cls.tokens = {}
+                for uid in (1, 2, 3):
+                    token = uuid.uuid4().hex
+                    cls.tokens[uid] = token
+                    q.execute('INSERT INTO users_sessions(user_session_id,user_id,expires_at) VALUES(%s,%s,%s)',
+                              (token, uid, datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)))
+            cls.conn.commit()
+            with socket.socket() as s:
+                s.bind(('127.0.0.1', 0))
+                port = s.getsockname()[1]
+            cls.base = 'http://127.0.0.1:' + str(port)
+            env = dict(os.environ, PTAKTIKA_DB_NAME=cls.db)
+            cls.log = open(ROOT / 'tests' / 'server.log', 'w', encoding='utf-8')
+            cls.process = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1',
+                                            '--port', str(port)], cwd=ROOT, env=env, stdout=cls.log, stderr=cls.log)
+            for _ in range(100):
+                try:
+                    urllib.request.urlopen(cls.base + '/openapi.json', timeout=1).close()
+                    break
+                except OSError:
+                    if cls.process.poll() is not None:
+                        raise RuntimeError('Server failed: inspect tests/server.log')
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError('Server startup timeout')
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.process:
+            cls.process.terminate()
+            cls.process.wait(timeout=15)
+        if hasattr(cls, 'log'):
+            cls.log.close()
+        with cls.conn.cursor() as q:
+            q.execute('DROP DATABASE IF EXISTS `' + cls.db + '`')
+        cls.conn.close()
+
+    def call(self, method, path, data=None, uid=1, token=None):
+        req = urllib.request.Request(self.base + path,
+              data=json.dumps(data).encode() if data is not None else None, method=method)
+        req.add_header('Content-Type', 'application/json')
+        if token is not None or uid is not None:
+            req.add_header('Cookie', 'session_id=' + (token if token is not None else self.tokens[uid]))
+        try:
+            resp = urllib.request.urlopen(req, timeout=15)
+        except urllib.error.HTTPError as exc:
+            resp = exc
+        with resp:
+            raw = resp.read()
+            return resp.status, json.loads(raw) if raw else None
+
+    def payload(self):
+        return dict(first_name='Test', last_name='Account', login='test_' + uuid.uuid4().hex,
+                    email='test@example.com', password='TestPassword123')
+
+    def test_01_user_permissions(self):
+        p = self.payload()
+        for uid, expected in [(None, 401), (2, 403), (3, 403)]:
+            for method, path, body in [('POST','/api/user/create_user',p),
+                ('PUT','/api/user/update_user/999999',p), ('PATCH','/api/user/update_user/999999',{'first_name':'X'}),
+                ('DELETE','/api/user/delete_user/999999',None)]:
+                with self.subTest(uid=uid, method=method):
+                    status, result = self.call(method,path,body,uid)
+                    self.assertEqual(status,expected,result)
+                    if expected == 403:
+                        self.assertEqual(result['detail'],'У вас нет доступа к этому ресурсу')
+
+    def test_02_admin_crud_sessions_and_hashes(self):
+        p = self.payload()
+        status, user = self.call('POST','/api/user/create_user',p)
+        self.assertEqual(status,200,user)
+        self.assertNotIn('password',user)
+        uid = user['user_id']
+        jar = CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        req = urllib.request.Request(self.base+'/api/user/login',json.dumps({'login':p['login'],'password':p['password']}).encode(),{'Content-Type':'application/json'})
+        with opener.open(req) as r:
+            self.assertEqual(r.status,200)
+        self.assertTrue(any(c.name=='session_id' for c in jar))
+        status, changed = self.call('PUT',f'/api/user/update_user/{uid}',dict(p,first_name='Updated'))
+        self.assertEqual(status,200,changed)
+        status, changed = self.call('PATCH',f'/api/user/update_user/{uid}',{'last_name':'Patched'})
+        self.assertEqual(changed['last_name'],'Patched')
+        status, found = self.call('GET',f'/api/user/get_user_by_id/{uid}')
+        self.assertEqual(found['first_name'],'Updated')
+        status, duplicate = self.call('POST','/api/user/create_user',p)
+        self.assertEqual(status,409,duplicate)
+        self.assertEqual(self.call('DELETE',f'/api/user/delete_user/{uid}')[0],200)
+        self.assertEqual(self.call('DELETE',f'/api/user/delete_user/{uid}')[0],404)
+        self.assertEqual(self.call('GET','/api/cart/get_cart',token=next(iter(jar)).value)[0],401)
+
+    def test_03_pagination(self):
+        status, a = self.call('GET','/api/user/get_users?limit=2&page=1')
+        _, b = self.call('GET','/api/user/get_users?limit=2&page=2')
+        self.assertEqual(len(a['users']),2)
+        self.assertTrue(set(x['user_id'] for x in a['users']).isdisjoint(x['user_id'] for x in b['users']))
+        self.assertNotIn('password',json.dumps(a))
+        self.assertEqual(self.call('GET','/api/user/get_users?limit=0')[0],422)
+
+    def test_04_sessions_and_login(self):
+        self.assertEqual(self.call('GET','/api/cart/get_cart',token='invalid')[0],401)
+        token = uuid.uuid4().hex
+        with self.conn.cursor() as q:
+            q.execute('INSERT INTO users_sessions(user_session_id,user_id,expires_at) VALUES(%s,1,%s)',
+                      (token,datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=1)))
+        self.conn.commit()
+        self.assertEqual(self.call('GET','/api/user/get_users',token=token)[0],401)
+        self.assertEqual(self.call('POST','/api/user/login',{'login':'ivan_petrov','password':'wrong'},None)[0],401)
+
+    def test_05_role_escalation_blocked(self):
+        for uid in (None,2,3):
+            expected=401 if uid is None else 403
+            for method,path,body in [('POST','/api/role/assign_role_to_user',{'user_id':2,'role_id':1}),
+                ('POST','/api/role/create_role',{'role_name':'x'}),
+                ('PUT','/api/role/update_role/1',{'role_name':'x'}),('DELETE','/api/role/delete_role/1',None)]:
+                with self.subTest(uid=uid,path=path):
+                    self.assertEqual(self.call(method,path,body,uid)[0],expected)
+        status, role=self.call('POST','/api/role/create_role',{'role_name':'temporary'})
+        self.assertEqual(status,200)
+        rid=role['role_id']
+        self.assertEqual(self.call('POST','/api/role/assign_role_to_user',{'user_id':4,'role_id':rid})[0],200)
+        self.assertEqual(self.call('PUT',f'/api/role/update_role/{rid}',{'role_name':'updated'})[0],200)
+        self.assertEqual(self.call('DELETE',f'/api/role/delete_role/{rid}')[0],200)
+
+    def test_06_products(self):
+        p=dict(product_name='Test coffee',product_price=12.34,product_stock=2)
+        for uid in (1,3):
+            status, product=self.call('POST','/api/product/create_product',p,uid)
+            self.assertEqual(status,200,product)
+            pid=product['product_id']
+            self.assertEqual(self.call('PUT',f'/api/product/update_product/{pid}',p,uid)[0],200)
+            self.assertEqual(self.call('DELETE',f'/api/product/delete_product/{pid}',uid=uid)[0],200)
+        self.assertEqual(self.call('POST','/api/product/create_product',p,2)[0],403)
+        self.assertEqual(self.call('POST','/api/product/create_product',dict(p,product_price=-1))[0],422)
+        self.assertEqual(self.call('POST','/api/product/create_product',dict(p,product_stock=-1))[0],422)
+        status, products=self.call('GET','/api/product/get_products?name=%D0%BA%D0%BE%D1%84%D0%B5')
+        self.assertEqual(status,200)
+        self.assertEqual(len(products['products']),3)
+
+    def test_07_cart_isolation(self):
+        self.assertEqual(self.call('POST','/api/cart/add_to_cart',{'product_id':1,'count':-1})[0],422)
+        self.assertEqual(self.call('POST','/api/cart/add_to_cart',{'product_id':999999,'count':1})[0],404)
+        self.assertEqual(self.call('POST','/api/cart/add_to_cart',{'product_id':1,'count':2})[0],200)
+        _, item=self.call('POST','/api/cart/add_to_cart',{'product_id':1,'count':3})
+        self.assertEqual(item['count'],5)
+        self.assertEqual(self.call('PUT','/api/cart/update_cart_item/1',{'count':7})[1]['count'],7)
+        self.assertEqual(self.call('GET','/api/cart/get_cart',uid=2)[1]['cart'],[])
+        self.assertEqual(self.call('DELETE','/api/cart/delete_from_cart/1',uid=2)[0],404)
+        self.assertEqual(self.call('DELETE','/api/cart/delete_from_cart/1')[0],200)
+
+    def test_08_concurrent_cart_additions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def add(_):
+            return self.call('POST','/api/cart/add_to_cart',{'product_id':2,'count':1})[0]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(add, range(12))), [200] * 12)
+        cart=self.call('GET','/api/cart/get_cart')[1]['cart']
+        self.assertEqual(next(i['count'] for i in cart if i['product_id']==2),12)
+        self.assertEqual(self.call('DELETE','/api/cart/delete_from_cart/2')[0],200)
+
+    def test_09_menu_and_openapi(self):
+        _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
+        _, b=self.call('GET','/api/menu/get_menu_items_by_user/2',uid=2)
+        self.assertEqual(len(a['menu_items']),5)
+        self.assertEqual(len(b['menu_items']),1)
+        status, m=self.call('POST','/api/menu/create_menu_item',{'menu_item_name':'Test menu'})
+        self.assertEqual(status,200,m)
+        mid=m['menu_item_id']
+        self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
+        self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
+        _, spec=self.call('GET','/openapi.json',uid=None)
+        self.assertEqual(len(spec['paths']),24)
+        self.assertEqual(spec['paths']['/api/cart/update_cart_item/{product_id}']['put']['requestBody']['content']['application/json']['schema']['$ref'],'#/components/schemas/CartQuantity')
+
+
+if __name__ == '__main__':
+    unittest.main()

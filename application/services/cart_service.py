@@ -65,23 +65,20 @@ class CartService:
     def add_product_to_cart(self, user_id: int, product_id: int, count: int) -> Optional[dict]:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
 
-        cart_item = self.get_cart_item(user_id, product_id)
-        if cart_item is None:
+        # Unique (user_id, product_id) makes repeated additions atomic.
+        try:
             cursor.execute(
-                """
-                INSERT INTO cart (user_id, product_id, count)
-                    VALUES (%s, %s, %s)
-                """, (user_id, product_id, count)
+                """INSERT INTO cart (user_id, product_id, count) VALUES (%s, %s, %s)
+                   ON DUPLICATE KEY UPDATE count = count + %s,
+                                           cart_id = LAST_INSERT_ID(cart_id)""",
+                (user_id, product_id, count, count),
             )
             cart_id = cursor.lastrowid
-        else:
-            cursor.execute(
-                "UPDATE cart SET count = %s WHERE cart_id = %s",
-                (cart_item["count"] + count, cart_item["cart_id"])
-            )
-            cart_id = cart_item["cart_id"]
-
-        self.connection.commit()
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            cursor.close()
+            raise
         cursor.execute(
             """
             SELECT cart_id,

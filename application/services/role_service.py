@@ -135,13 +135,20 @@ class RoleService:
             cursor.close()
             return False
 
-        cursor.execute(
-            "INSERT INTO users_roles (user_id, role_id) VALUES (%s, %s)",
-            (user_id, role_id)
-        )
-        self.connection.commit()
-        cursor.close()
-        return True
+        try:
+            cursor.execute(
+                "INSERT INTO users_roles (user_id, role_id) VALUES (%s, %s)",
+                (user_id, role_id)
+            )
+            self.connection.commit()
+            return True
+        except pymysql.IntegrityError as exc:
+            self.connection.rollback()
+            if exc.args[0] == 1062:
+                return False
+            raise
+        finally:
+            cursor.close()
 
     def user_has_any_role(self, user_id: int, role_ids: list) -> bool:
         if not role_ids:

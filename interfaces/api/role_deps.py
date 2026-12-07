@@ -7,6 +7,8 @@ from application.services.role_service import RoleService
 
 
 def require_role(*roles: UserRoles):
+    if not roles or any(not isinstance(role, UserRoles) for role in roles):
+        raise ValueError("require_role ожидает хотя бы один элемент UserRoles")
     role_ids = [role.value for role in roles]
 
     def dependency(session_id: str | None = Cookie(default=None, alias="session_id")) -> str:

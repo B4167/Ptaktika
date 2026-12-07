@@ -9,7 +9,6 @@ def check_session(session_id: str | None = Cookie(default=None, alias="session_i
         raise HTTPException(status_code=401, detail="user is not logged in")
 
     with get_async_conn() as conn:
-        with conn.cursor() as cursor:
-            if SessionService(conn).check_session(session_id):
-                return session_id
-            raise HTTPException(status_code=401, detail="invalid session_id")
+        if SessionService(conn).check_session(session_id):
+            return session_id
+        raise HTTPException(status_code=401, detail="invalid session_id")
