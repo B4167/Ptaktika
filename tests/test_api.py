@@ -206,7 +206,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(next(i['count'] for i in cart if i['product_id']==2),12)
         self.assertEqual(self.call('DELETE','/api/cart/delete_from_cart/2')[0],200)
 
-    def test_09_menu_and_openapi(self):
+    def test_09_permissions_seed_and_role_link_schema(self):
+        from domain.roles.permissions import Permissions
+        expected = {permission.value for permission in Permissions}
+        with self.conn.cursor() as q:
+            q.execute('SELECT permission_name FROM permission')
+            actual = {row[0] for row in q.fetchall()}
+            self.assertEqual(actual, expected)
+            q.execute('SHOW CREATE TABLE role_permission')
+            ddl = q.fetchone()[1]
+            self.assertIn('PRIMARY KEY (`role_id`,`permission_id`)', ddl)
+            q.execute('''SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+                         WHERE TABLE_SCHEMA=%s AND TABLE_NAME='role_permission'
+                           AND REFERENCED_TABLE_NAME IN ('roles','permission')''',(self.db,))
+            self.assertEqual(q.fetchone()[0],2)
+            q.execute('SELECT COUNT(*) FROM role_permission')
+            self.assertEqual(q.fetchone()[0],0)
+
+    def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
         _, b=self.call('GET','/api/menu/get_menu_items_by_user/2',uid=2)
         self.assertEqual(len(a['menu_items']),5)

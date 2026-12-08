@@ -1,6 +1,22 @@
 # Отчёт: доступ администратора и исправления Ptaktika
 
-Дата: 07.12.2026.
+Дата: 08.12.2026.
+
+## Разрешения и связь с ролями
+
+Добавлен `domain/roles/permissions.py` с `Permissions.UserRead`, `UserWrite`, `UserUpdate`, `UserDelete` и точными значениями `user:read`, `user:write`, `user:update`, `user:delete`.
+
+Созданы таблицы `permission` (INT AUTO_INCREMENT PK, уникальное `permission_name`) и `role_permission` (составной PK `role_id, permission_id`, FK к `roles` и `permission`, каскадное удаление). Таблица `permission` заполнена четырьмя значениями enum. Заполнение идемпотентно за счёт UNIQUE и ON DUPLICATE KEY UPDATE.
+
+`role_permission` содержит 0 строк: задание требует создать связь, но не сообщает, какие разрешения назначить каждой роли. Случайные назначения не добавлялись.
+
+## Разрешения и связь с ролями
+
+Добавлен `domain/roles/permissions.py` с `Permissions.UserRead`, `UserWrite`, `UserUpdate`, `UserDelete` и точными значениями `user:read`, `user:write`, `user:update`, `user:delete`.
+
+Созданы таблицы `permission` (INT AUTO_INCREMENT PK, уникальное `permission_name`) и `role_permission` (составной PK `role_id, permission_id`, FK к `roles` и `permission`, каскадное удаление). Таблица `permission` заполнена четырьмя строками. Значения дублирующих миграций предотвращены уникальным ключом и `ON DUPLICATE KEY UPDATE`.
+
+В `role_permission` пока 0 строк. Задание просит создать таблицу связи, но не задаёт, какие разрешения должны выдаваться Administrator, Moderator или User. Поэтому не назначались предположительные права; строки можно добавлять через SQL после утверждения правил.
 
 ## Задание
 
@@ -49,7 +65,7 @@ Administrator выполняет CRUD успешно, отсутствующий
 ## Проверки
 
 Команда: `venv/Scripts/python.exe -m unittest discover -s tests -v`.
-Результат: 9 интеграционных тестов прошли, включая проверки в subTest:
+Результат: 10 интеграционных тестов прошли, включая проверки в subTest и проверку enum Permissions, заполнения таблицы permission, составного PK и двух FK role_permission:
 
 1. Матрица доступа POST/PUT/PATCH/DELETE пользователей для анонимного, User и Moderator.
 2. Полный CRUD администратора, реальный вход созданного пользователя, отсутствие хешей в ответах, удаление аккаунта с активной сессией и последующая недействительность сессии.
