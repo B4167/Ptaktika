@@ -171,6 +171,28 @@ class RoleService:
         cursor.close()
         return role is not None
 
+    def user_has_any_permission(self, user_id: int, permission_names: list) -> bool:
+        if not permission_names:
+            return False
+
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+        placeholders = ", ".join(["%s"] * len(permission_names))
+
+        cursor.execute(
+            f"""
+            SELECT permission.permission_id
+            FROM permission
+            INNER JOIN role_permission ON role_permission.permission_id = permission.permission_id
+            INNER JOIN users_roles ON users_roles.role_id = role_permission.role_id
+            where users_roles.user_id = %s AND permission.permission_name IN ({placeholders})
+            LIMIT 1
+            """, (user_id, *permission_names)
+        )
+
+        permission = cursor.fetchone()
+        cursor.close()
+        return permission is not None
+
     def user_has_role(self, user_id: int, role_name: str) -> bool:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
 

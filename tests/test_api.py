@@ -220,8 +220,15 @@ class ApiTests(unittest.TestCase):
                          WHERE TABLE_SCHEMA=%s AND TABLE_NAME='role_permission'
                            AND REFERENCED_TABLE_NAME IN ('roles','permission')''',(self.db,))
             self.assertEqual(q.fetchone()[0],2)
-            q.execute('SELECT COUNT(*) FROM role_permission')
-            self.assertEqual(q.fetchone()[0],0)
+            q.execute("""SELECT r.role_name, GROUP_CONCAT(p.permission_name ORDER BY p.permission_name)
+                         FROM role_permission rp
+                         JOIN roles r ON r.role_id = rp.role_id
+                         JOIN permission p ON p.permission_id = rp.permission_id
+                         GROUP BY r.role_id, r.role_name ORDER BY r.role_id""")
+            links = dict((name, perms.split(',')) for name, perms in q.fetchall())
+            self.assertEqual(links, {'Administrator': ['user:delete', 'user:read', 'user:update', 'user:write'],
+                                     'Moderator': ['user:read'],
+                                     'User': ['user:read']})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -236,6 +243,59 @@ class ApiTests(unittest.TestCase):
         _, spec=self.call('GET','/openapi.json',uid=None)
         self.assertEqual(len(spec['paths']),24)
         self.assertEqual(spec['paths']['/api/cart/update_cart_item/{product_id}']['put']['requestBody']['content']['application/json']['schema']['$ref'],'#/components/schemas/CartQuantity')
+
+
+    def test_11_permissions_endpoints(self):
+        # user:read governs reads; User and Moderator roles are seeded with it.
+        for uid in (1, 2, 3):
+            status, users = self.call('GET', '/api/user/get_users', uid=uid)
+            self.assertEqual(status, 200, users)
+            self.assertNotIn('password', json.dumps(users))
+        status, _ = self.call('GET', '/api/user/get_user_by_id/1', uid=2)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call('GET', '/api/user/get_users', uid=None)[0], 401)
+
+        # create/update/delete need user:write/user:update/user:delete.
+        p = self.payload()
+        self.assertEqual(self.call('POST', '/api/user/create_user', p, 2)[0], 403)
+        self.assertEqual(self.call('PUT', '/api/user/update_user/999999', p, 3)[0], 403)
+        self.assertEqual(self.call('PATCH', '/api/user/update_user/999999', {'first_name': 'X'}, 2)[0], 403)
+        self.assertEqual(self.call('DELETE', '/api/user/delete_user/999999', uid=3)[0], 403)
+        status, user = self.call('POST', '/api/user/create_user', p)
+        self.assertEqual(status, 200, user)
+        uid = user['user_id']
+        self.assertEqual(self.call('PATCH', f'/api/user/update_user/{uid}', {'last_name': 'Ok'})[1]['last_name'], 'Ok')
+        self.assertEqual(self.call('DELETE', f'/api/user/delete_user/{uid}')[0], 200)
+
+        # Access follows role_permission links: revoking user:read from the User
+        # role immediately turns reads into 403, restoring it returns 200.
+        with self.conn.cursor() as q:
+            q.execute("""DELETE rp FROM role_permission rp JOIN roles r ON r.role_id = rp.role_id
+                         WHERE r.role_name = 'User' AND rp.permission_id =
+                               (SELECT permission_id FROM permission WHERE permission_name = 'user:read')""")
+        self.conn.commit()
+        self.assertEqual(self.call('GET', '/api/user/get_users', uid=2)[0], 403)
+        self.assertEqual(self.call('GET', '/api/user/get_user_by_id/1', uid=2)[0], 403)
+        with self.conn.cursor() as q:
+            q.execute("""INSERT INTO role_permission (role_id, permission_id)
+                         SELECT r.role_id, p.permission_id FROM roles r, permission p
+                         WHERE r.role_name = 'User' AND p.permission_name = 'user:read'""")
+        self.conn.commit()
+        self.assertEqual(self.call('GET', '/api/user/get_users', uid=2)[0], 200)
+
+        # Same for the Administrator role and user:delete.
+        with self.conn.cursor() as q:
+            q.execute("""DELETE rp FROM role_permission rp JOIN roles r ON r.role_id = rp.role_id
+                         WHERE r.role_name = 'Administrator' AND rp.permission_id =
+                               (SELECT permission_id FROM permission WHERE permission_name = 'user:delete')""")
+        self.conn.commit()
+        self.assertEqual(self.call('DELETE', '/api/user/delete_user/999999')[0], 403)
+        with self.conn.cursor() as q:
+            q.execute("""INSERT INTO role_permission (role_id, permission_id)
+                         SELECT r.role_id, p.permission_id FROM roles r, permission p
+                         WHERE r.role_name = 'Administrator' AND p.permission_name = 'user:delete'""")
+        self.conn.commit()
+        self.assertEqual(self.call('DELETE', '/api/user/delete_user/999999')[0], 404)
 
 
 if __name__ == '__main__':

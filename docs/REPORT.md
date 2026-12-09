@@ -1,36 +1,31 @@
 # Отчёт: доступ администратора и исправления Ptaktika
 
-Дата: 08.12.2026.
+Дата: 09.12.2026.
 
 ## Разрешения и связь с ролями
 
 Добавлен `domain/roles/permissions.py` с `Permissions.UserRead`, `UserWrite`, `UserUpdate`, `UserDelete` и точными значениями `user:read`, `user:write`, `user:update`, `user:delete`.
 
-Созданы таблицы `permission` (INT AUTO_INCREMENT PK, уникальное `permission_name`) и `role_permission` (составной PK `role_id, permission_id`, FK к `roles` и `permission`, каскадное удаление). Таблица `permission` заполнена четырьмя значениями enum. Заполнение идемпотентно за счёт UNIQUE и ON DUPLICATE KEY UPDATE.
+Созданы таблицы `permission` (INT AUTO_INCREMENT PK, уникальное `permission_name`) и `role_permission` (составной PK `role_id, permission_id`, FK к `roles` и `permission`, каскадное удаление). Таблица `permission` заполнена четырьмя значениями enum; заполнение идемпотентно за счёт UNIQUE и ON DUPLICATE KEY UPDATE.
 
-`role_permission` содержит 0 строк: задание требует создать связь, но не сообщает, какие разрешения назначить каждой роли. Случайные назначения не добавлялись.
+## Разрешения в эндпоинтах пользователя
 
-## Разрешения и связь с ролями
+В `role_deps.py` добавлена фабрика `require_permission(*permissions: Permissions)`: по session_id определяется пользователь, затем через цепочку `users_roles → role_permission → permission` проверяется наличие хотя бы одного из перечисленных разрешений. Без сессии — 401, без разрешения — 403 «У вас нет доступа к этому ресурсу». Возвращает user_id, поэтому из user_deps.py дубликаты проверок убраны.
 
-Добавлен `domain/roles/permissions.py` с `Permissions.UserRead`, `UserWrite`, `UserUpdate`, `UserDelete` и точными значениями `user:read`, `user:write`, `user:update`, `user:delete`.
+Привязка эндпоинтов в `user_router.py`:
 
-Созданы таблицы `permission` (INT AUTO_INCREMENT PK, уникальное `permission_name`) и `role_permission` (составной PK `role_id, permission_id`, FK к `roles` и `permission`, каскадное удаление). Таблица `permission` заполнена четырьмя строками. Значения дублирующих миграций предотвращены уникальным ключом и `ON DUPLICATE KEY UPDATE`.
+- `user:read` — GET /api/user/get_users, GET /api/user/get_user_by_id/{user_id};
+- `user:write` — POST /api/user/create_user;
+- `user:update` — PUT и PATCH /api/user/update_user/{user_id};
+- `user:delete` — DELETE /api/user/delete_user/{user_id}.
 
-В `role_permission` пока 0 строк. Задание просит создать таблицу связи, но не задаёт, какие разрешения должны выдаваться Administrator, Moderator или User. Поэтому не назначались предположительные права; строки можно добавлять через SQL после утверждения правил.
+`role_permission` заполнена по правилам прошлого задания, чтобы поведение API не изменилось: Administrator — все четыре разрешения, Moderator и User — `user:read` (как раньше: читать могли все авторизованные, менять — только администратор). Доступ теперь настраивается строками в role_permission без изменения кода.
 
-## Задание
+Для товаров и ролей сохранена прежняя проверка ролей `require_role`; зона изменений ограничена user-эндпоинтами, как в задании.
 
-Использован существующий механизм `Depends(require_role(UserRoles.Administrator))`.
-Только Administrator может выполнять:
+## Задание (доступ администратора)
 
-- POST /api/user/create_user;
-- PUT /api/user/update_user/{user_id};
-- PATCH /api/user/update_user/{user_id};
-- DELETE /api/user/delete_user/{user_id}.
-
-Без сессии или при просроченной/недействительной сессии — 401.
-Авторизованный User и Moderator получают 403 «У вас нет доступа к этому ресурсу».
-Administrator выполняет CRUD успешно, отсутствующий пользователь — 404.
+Механизм `Depends(require_role(UserRoles.Administrator))` из предыдущего задания сохранён для ролей и товаров. Для пользователей доступ теперь управляется разрешениями, описанными выше.
 
 ## Исправленные ошибки
 
