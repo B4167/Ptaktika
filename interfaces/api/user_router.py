@@ -6,7 +6,6 @@ from application.services.user_service import UserService
 from domain.roles.permissions import Permissions
 from infrastructure.db.mysql import mysql_conn
 from .role_deps import require_permission
-from .user_deps import check_session
 
 router = APIRouter(prefix="/user", tags=["user"])
 can_read_users = Depends(require_permission(Permissions.UserRead))
