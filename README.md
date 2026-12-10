@@ -10,7 +10,7 @@ Python 3.11, FastAPI, MySQL 8. Проект содержит пользоват�
 - `database/schema.sql` также содержит обе таблицы разрешений.
 - `application/services/` — операции с пользователями, сессиями, ролями, меню, товарами и корзиной.
 - `infrastructure/db/` — подключение MySQL и пример локальной конфигурации.
-- `interfaces/api/` — маршруты, модели запросов и Depends-проверки.
+- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission).
 - `database/schema.sql` — структура десяти таблиц без строковых данных.
 - `tests/test_api.py` — интеграционные проверки на отдельной временной БД.
 - `docs/REPORT.md` — отчёт об исправлениях и проверках.
@@ -46,12 +46,13 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 | Создание пользователя | разрешение user:write |
 | PUT/PATCH обновление пользователя | разрешение user:update |
 | Удаление пользователя | разрешение user:delete |
-| Создание, обновление, удаление ролей; назначение роли | Administrator |
-| Создание, обновление, удаление товаров | Administrator или Moderator |
-| Чтение ролей, меню, каталога | Авторизованный пользователь |
-| Все операции корзины | Только собственная корзина по сессии |
+| Чтение меню/ролей/товаров | menu:read, role:read, product:read |
+| Создание, обновление, удаление пунктов меню | menu:write, menu:update, menu:delete (Administrator) |
+| Создание, обновление, удаление ролей; назначение роли | role:write, role:update, role:delete (Administrator) |
+| Создание, обновление, удаление товаров | product:write, product:update, product:delete (Administrator или Moderator) |
+| Операции корзины | cart:read/write/update/delete — только своя корзина по сессии, есть у всех ролей |
 
-Разрешения пользователей привязаны к ролям через таблицу role_permission: Administrator имеет все четыре, Moderator и User — user:read. Изменение прав выполняется строками в role_permission без изменения кода.
+Все разделы работают через пермишены из domain/roles/permissions.py, привязанные к ролям таблицей role_permission: Administrator — все 20, Moderator — чтение всех разделов и управление товарами и своей корзиной, User — чтение и своя корзина. Изменение прав выполняется строками в role_permission без изменения кода.
 
 Без действующей сессии — 401. Без нужной роли — 403 «У вас нет доступа к этому ресурсу».
 

@@ -225,10 +225,14 @@ class ApiTests(unittest.TestCase):
                          JOIN roles r ON r.role_id = rp.role_id
                          JOIN permission p ON p.permission_id = rp.permission_id
                          GROUP BY r.role_id, r.role_name ORDER BY r.role_id""")
-            links = dict((name, perms.split(',')) for name, perms in q.fetchall())
-            self.assertEqual(links, {'Administrator': ['user:delete', 'user:read', 'user:update', 'user:write'],
-                                     'Moderator': ['user:read'],
-                                     'User': ['user:read']})
+            links = {name: set(perms.split(',')) for name, perms in q.fetchall()}
+            self.assertEqual(links, {'Administrator': {p.value for p in Permissions},
+                                     'Moderator': {'user:read', 'menu:read', 'role:read',
+                                                   'product:read', 'product:write', 'product:update',
+                                                   'product:delete', 'cart:read', 'cart:write',
+                                                   'cart:update', 'cart:delete'},
+                                     'User': {'user:read', 'menu:read', 'role:read', 'product:read',
+                                              'cart:read', 'cart:write', 'cart:update', 'cart:delete'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -296,6 +300,53 @@ class ApiTests(unittest.TestCase):
                          WHERE r.role_name = 'Administrator' AND p.permission_name = 'user:delete'""")
         self.conn.commit()
         self.assertEqual(self.call('DELETE', '/api/user/delete_user/999999')[0], 404)
+
+
+    def test_12_section_permissions(self):
+        # menu:read governs menu reads for every authenticated role;
+        # menu writes are Administrator-only now (previously unprotected).
+        for uid in (1, 2, 3):
+            self.assertEqual(self.call('GET', '/api/menu/get_menu_items', uid=uid)[0], 200)
+        status, item = self.call('POST', '/api/menu/create_menu_item', {'menu_item_name': 'Perm menu'})
+        self.assertEqual(status, 200, item)
+        mid = item['menu_item_id']
+        self.assertEqual(self.call('PUT', f'/api/menu/update_menu_item/{mid}',
+                                   {'menu_item_name': 'Perm menu 2'}, uid=2)[0], 403)
+        self.assertEqual(self.call('DELETE', f'/api/menu/delete_menu_item/{mid}', uid=3)[0], 403)
+        self.assertEqual(self.call('PUT', f'/api/menu/update_menu_item/{mid}',
+                                   {'menu_item_name': 'Perm menu 3'})[1]['menu_item_name'], 'Perm menu 3')
+        self.assertEqual(self.call('DELETE', f'/api/menu/delete_menu_item/{mid}')[0], 200)
+
+        # role:read for everyone, role writes for Administrator only.
+        for uid in (2, 3):
+            self.assertEqual(self.call('GET', '/api/role/get_roles', uid=uid)[0], 200)
+        status, role = self.call('POST', '/api/role/create_role', {'role_name': 'perm_check'})
+        self.assertEqual(status, 200, role)
+        rid = role['role_id']
+        self.assertEqual(self.call('PUT', f'/api/role/update_role/{rid}', {'role_name': 'perm_check2'}, uid=2)[0], 403)
+        self.assertEqual(self.call('PUT', f'/api/role/update_role/{rid}', {'role_name': 'perm_check2'})[1]['role_name'],
+                         'perm_check2')
+        self.assertEqual(self.call('DELETE', f'/api/role/delete_role/{rid}')[0], 200)
+
+        # product:read for everyone; writes for Administrator and Moderator.
+        for uid in (2, 3):
+            self.assertEqual(self.call('GET', '/api/product/get_products', uid=uid)[0], 200)
+
+        # cart permissions are self-service for every role.
+        for uid in (2, 3):
+            self.assertEqual(self.call('POST', '/api/cart/add_to_cart', {'product_id': 3, 'count': 1}, uid=uid)[0], 200)
+            self.assertEqual(self.call('GET', '/api/cart/get_cart', uid=uid)[0], 200)
+            self.assertEqual(self.call('PUT', '/api/cart/update_cart_item/3', {'count': 2}, uid=uid)[0], 200)
+            self.assertEqual(self.call('DELETE', '/api/cart/delete_from_cart/3', uid=uid)[0], 200)
+
+        # Anonymous access stays 401 everywhere.
+        for method, path, body in [('GET', '/api/menu/get_menu_items', None), ('POST', '/api/menu/create_menu_item', {'menu_item_name': 'x'}),
+                                   ('GET', '/api/role/get_roles', None), ('GET', '/api/product/get_products', None),
+                                   ('GET', '/api/cart/get_cart', None)]:
+            self.assertEqual(self.call(method, path, body, uid=None)[0], 401)
+
+        # Cart isolation: user 2 still has no items after user 3 cleaned up.
+        self.assertEqual(self.call('GET', '/api/cart/get_cart', uid=2)[1]['cart'], [])
 
 
 if __name__ == '__main__':
