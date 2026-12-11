@@ -245,7 +245,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),24)
+        self.assertEqual(len(spec['paths']),25)
+        self.assertIn('/api/chat/',spec['paths'])
         self.assertEqual(spec['paths']['/api/cart/update_cart_item/{product_id}']['put']['requestBody']['content']['application/json']['schema']['$ref'],'#/components/schemas/CartQuantity')
 
 
@@ -347,6 +348,33 @@ class ApiTests(unittest.TestCase):
 
         # Cart isolation: user 2 still has no items after user 3 cleaned up.
         self.assertEqual(self.call('GET', '/api/cart/get_cart', uid=2)[1]['cart'], [])
+
+
+    def test_13_chat_websocket(self):
+        import asyncio
+        import websockets
+        ws_url = self.base.replace('http://', 'ws://') + '/api/chat/ws/'
+
+        async def scenario():
+            async with websockets.connect(ws_url + '101') as c1, \
+                       websockets.connect(ws_url + '102') as c2:
+                await c1.send('hello')
+                self.assertEqual(await asyncio.wait_for(c1.recv(), 10), 'You wrote: hello')
+                self.assertEqual(await asyncio.wait_for(c1.recv(), 10), 'Client #101 says: hello')
+                self.assertEqual(await asyncio.wait_for(c2.recv(), 10), 'Client #101 says: hello')
+                await c2.send('hi')
+                self.assertEqual(await asyncio.wait_for(c2.recv(), 10), 'You wrote: hi')
+                self.assertEqual(await asyncio.wait_for(c2.recv(), 10), 'Client #102 says: hi')
+                self.assertEqual(await asyncio.wait_for(c1.recv(), 10), 'Client #102 says: hi')
+                # c1 disconnects while c2 stays connected: the server must
+                # broadcast the "left the chat" notice to the remaining client.
+                await c1.close()
+                self.assertEqual(await asyncio.wait_for(c2.recv(), 10), 'Client #101 left the chat')
+
+        asyncio.run(scenario())
+        with urllib.request.urlopen(self.base + '/api/chat/', timeout=15) as page:
+            self.assertEqual(page.status, 200)
+            self.assertIn('WebSocket Chat', page.read().decode())
 
 
 if __name__ == '__main__':

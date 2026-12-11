@@ -1,16 +1,16 @@
 # Ptaktika — учебный API магазина кофе
 
-Python 3.11, FastAPI, MySQL 8. Проект содержит пользователей, сессии, роли, меню, каталог и корзину.
+Python 3.11, FastAPI, MySQL 8. Проект содержит пользователей, сессии, роли, меню, каталог, корзину и чат по WebSocket.
 
 ## Структура
 
 - `domain/user/roles.py` — enum UserRoles с id ролей из базы.
-- `domain/roles/permissions.py` — enum Permissions: `user:read`, `user:write`, `user:update`, `user:delete`.
+- `domain/roles/permissions.py` — enum Permissions: права всех разделов (user/menu/role/product/cart).
 - `database/permissions.sql` — создание permission и role_permission с начальными данными.
 - `database/schema.sql` также содержит обе таблицы разрешений.
 - `application/services/` — операции с пользователями, сессиями, ролями, меню, товарами и корзиной.
 - `infrastructure/db/` — подключение MySQL и пример локальной конфигурации.
-- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission).
+- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission); `chat_router.py` — чат по WebSocket из документации FastAPI.
 - `database/schema.sql` — структура десяти таблиц без строковых данных.
 - `tests/test_api.py` — интеграционные проверки на отдельной временной БД.
 - `docs/REPORT.md` — отчёт об исправлениях и проверках.
@@ -27,6 +27,11 @@ Copy-Item infrastructure/db/mysql_local.example.py infrastructure/db/mysql_local
 ```
 
 Swagger: http://127.0.0.1:8000/docs
+
+Чат по WebSocket: http://127.0.0.1:8000/api/chat/ — страница из документации
+FastAPI (ConnectionManager, broadcast, WebSocketDisconnect). Откройте её в
+нескольких вкладках: сообщения рассылаются всем клиентам, при закрытии
+вкладки остальные получают «Client #N left the chat».
 
 Создайте БД `ptaktika` и импортируйте полный SQL-бэкап из пакета для сдачи через MySQL Workbench → Data Import либо mysql client:
 
