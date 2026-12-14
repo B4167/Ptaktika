@@ -28,6 +28,10 @@ Copy-Item infrastructure/db/mysql_local.example.py infrastructure/db/mysql_local
 
 Swagger: http://127.0.0.1:8000/docs
 
+Форма создания пользователя (вход и форма): http://127.0.0.1:8000/api/user-form/
+Для успешного создания войдите пользователем с `user:write` (Administrator в учебной базе).
+Форма вызывает существующий `POST /api/user/create_user`; проверка прав на сервере сохраняется.
+
 Чат по WebSocket: http://127.0.0.1:8000/api/chat/ — страница из документации
 FastAPI (ConnectionManager, broadcast, WebSocketDisconnect). Откройте её в
 нескольких вкладках: сообщения рассылаются всем клиентам, при закрытии

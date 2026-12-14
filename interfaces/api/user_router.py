@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from pymysql import Connection
 
 from application.services.user_service import UserService
+from application.services.session_service import SessionService
 from domain.roles.permissions import Permissions
 from infrastructure.db.mysql import mysql_conn
 from .role_deps import require_permission
@@ -50,6 +51,15 @@ def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_conn)):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     resp.set_cookie("session_id", session_id, httponly=True, max_age=86400, samesite="lax")
     return {"message": "Авторизация выполнена"}
+
+
+@router.post("/logout")
+def logout(resp: Response, session_id: str | None = Cookie(default=None, alias="session_id"),
+           conn: Connection = Depends(mysql_conn)):
+    if session_id:
+        SessionService(conn).delete_session(session_id)
+    resp.delete_cookie("session_id")
+    return {"message": "Выход выполнен"}
 
 
 @router.get("/get_user_by_id/{user_id}", response_model=UserRead,

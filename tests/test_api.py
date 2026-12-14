@@ -245,8 +245,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),25)
+        self.assertEqual(len(spec['paths']),27)
         self.assertIn('/api/chat/',spec['paths'])
+        self.assertIn('/api/user-form/',spec['paths'])
+        self.assertIn('/api/user/logout',spec['paths'])
         self.assertEqual(spec['paths']['/api/cart/update_cart_item/{product_id}']['put']['requestBody']['content']['application/json']['schema']['$ref'],'#/components/schemas/CartQuantity')
 
 
@@ -375,6 +377,33 @@ class ApiTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + '/api/chat/', timeout=15) as page:
             self.assertEqual(page.status, 200)
             self.assertIn('WebSocket Chat', page.read().decode())
+
+
+    def test_14_user_creation_form(self):
+        # HTML page is available without a session; API remains permission-guarded.
+        with urllib.request.urlopen(self.base + '/api/user-form/', timeout=15) as page:
+            self.assertEqual(page.status, 200)
+            html = page.read().decode()
+            self.assertIn('Создание пользователя', html)
+            self.assertIn("fetch('/api/user/create_user'", html)
+            self.assertIn("fetch('/api/user/login'", html)
+
+        payload = self.payload()
+        status, denied = self.call('POST', '/api/user/create_user', payload, uid=2)
+        self.assertEqual(status, 403, denied)
+        status, created = self.call('POST', '/api/user/create_user', payload, uid=1)
+        self.assertEqual(status, 200, created)
+        uid = created['user_id']
+        self.assertEqual(self.call('DELETE', f'/api/user/delete_user/{uid}', uid=1)[0], 200)
+
+        # Logout revokes the session and clears its cookie.
+        token = uuid.uuid4().hex
+        with self.conn.cursor() as q:
+            q.execute('INSERT INTO users_sessions(user_session_id,user_id,expires_at) VALUES(%s,1,%s)',
+                      (token,datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)))
+        self.conn.commit()
+        self.assertEqual(self.call('POST', '/api/user/logout', token=token)[0], 200)
+        self.assertEqual(self.call('GET', '/api/user/get_users', token=token)[0], 401)
 
 
 if __name__ == '__main__':
