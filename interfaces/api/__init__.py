@@ -4,6 +4,7 @@ from .cart_router import router as cart_router
 from .chat_router import router as chat_router
 from .menu_router import router as menu_router
 from .product_router import router as product_router
+from .product_form_router import router as product_form_router
 from .role_router import router as role_router
 from .user_router import router as user_router
 from .user_form_router import router as user_form_router
@@ -15,5 +16,6 @@ router.include_router(user_form_router)
 router.include_router(menu_router)
 router.include_router(role_router)
 router.include_router(product_router)
+router.include_router(product_form_router)
 router.include_router(cart_router)
 router.include_router(chat_router)

@@ -245,9 +245,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),27)
+        self.assertEqual(len(spec['paths']),29)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
+        self.assertIn('/api/product-form/create',spec['paths'])
+        self.assertIn('/api/product-form/update',spec['paths'])
         self.assertIn('/api/user/logout',spec['paths'])
         self.assertEqual(spec['paths']['/api/cart/update_cart_item/{product_id}']['put']['requestBody']['content']['application/json']['schema']['$ref'],'#/components/schemas/CartQuantity')
 
@@ -404,6 +406,35 @@ class ApiTests(unittest.TestCase):
         self.conn.commit()
         self.assertEqual(self.call('POST', '/api/user/logout', token=token)[0], 200)
         self.assertEqual(self.call('GET', '/api/user/get_users', token=token)[0], 401)
+
+
+    def test_15_product_forms(self):
+        with urllib.request.urlopen(self.base + '/api/product-form/create', timeout=15) as page:
+            self.assertEqual(page.status, 200)
+            html = page.read().decode()
+            self.assertIn('Создание товара в каталоге', html)
+            self.assertIn("fetch('/api/product/create_product'", html)
+            self.assertIn("fetch('/api/user/login'", html)
+        with urllib.request.urlopen(self.base + '/api/product-form/update', timeout=15) as page:
+            self.assertEqual(page.status, 200)
+            html = page.read().decode()
+            self.assertIn('Обновление товара в каталоге', html)
+            self.assertIn("fetch('/api/product/get_products'", html)
+            self.assertIn("/api/product/update_product/${productId}", html)
+
+        payload = {'product_name': 'Form-created coffee', 'product_price': 12.50,
+                   'product_stock': 4, 'product_is_available': True}
+        status, denied = self.call('POST', '/api/product/create_product', payload, uid=2)
+        self.assertEqual(status, 403, denied)
+        status, created = self.call('POST', '/api/product/create_product', payload, uid=1)
+        self.assertEqual(status, 200, created)
+        product_id = created['product_id']
+        updated_payload = dict(payload, product_name='Form-updated coffee', product_stock=7)
+        status, updated = self.call('PUT', f'/api/product/update_product/{product_id}', updated_payload, uid=1)
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated['product_name'], 'Form-updated coffee')
+        self.assertEqual(updated['product_stock'], 7)
+        self.assertEqual(self.call('DELETE', f'/api/product/delete_product/{product_id}', uid=1)[0], 200)
 
 
 if __name__ == '__main__':

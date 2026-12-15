@@ -10,7 +10,7 @@ Python 3.11, FastAPI, MySQL 8. Проект содержит пользоват�
 - `database/schema.sql` также содержит обе таблицы разрешений.
 - `application/services/` — операции с пользователями, сессиями, ролями, меню, товарами и корзиной.
 - `infrastructure/db/` — подключение MySQL и пример локальной конфигурации.
-- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission); `chat_router.py` — чат по WebSocket из документации FastAPI.
+- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission); `chat_router.py` — чат по WebSocket, `product_form_router.py` — HTML-формы создания и обновления товаров.
 - `database/schema.sql` — структура десяти таблиц без строковых данных.
 - `tests/test_api.py` — интеграционные проверки на отдельной временной БД.
 - `docs/REPORT.md` — отчёт об исправлениях и проверках.
