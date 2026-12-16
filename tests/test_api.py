@@ -43,6 +43,36 @@ class ApiTests(unittest.TestCase):
                     q.execute('INSERT INTO `' + cls.db + '`.`' + table + '` SELECT * FROM `' + table + '`')
                 q.execute('SET FOREIGN_KEY_CHECKS=1')
                 q.execute('USE `' + cls.db + '`')
+                # Ensure the current vacancy migration exists in this isolated DB.
+                q.execute("""CREATE TABLE IF NOT EXISTS vacancies (
+                    vacancy_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    vacancy_title VARCHAR(255) NOT NULL,
+                    vacancy_description TEXT NOT NULL,
+                    vacancy_topic VARCHAR(100) NOT NULL,
+                    vacancy_salary_min DECIMAL(10,2) NULL,
+                    vacancy_salary_max DECIMAL(10,2) NULL,
+                    vacancy_location VARCHAR(255) NULL,
+                    vacancy_is_archived TINYINT(1) NOT NULL DEFAULT 0,
+                    vacancy_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    vacancy_updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    KEY vacancies_topic_idx (vacancy_topic),
+                    KEY vacancies_archived_created_idx (vacancy_is_archived,vacancy_created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                from domain.roles.permissions import Permissions
+                for permission in Permissions:
+                    q.execute("INSERT INTO permission(permission_name) VALUES(%s) ON DUPLICATE KEY UPDATE permission_name=VALUES(permission_name)",
+                              (permission.value,))
+                role_links = {
+                    1: [p.value for p in Permissions],
+                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead')],
+                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive')],
+                }
+                for role_id, names in role_links.items():
+                    for permission_name in names:
+                        q.execute("""INSERT INTO role_permission(role_id,permission_id)
+                                     SELECT %s,permission_id FROM permission WHERE permission_name=%s
+                                     ON DUPLICATE KEY UPDATE role_id=VALUES(role_id)""",
+                                  (role_id, permission_name))
                 cls.tokens = {}
                 for uid in (1, 2, 3):
                     token = uuid.uuid4().hex
@@ -230,9 +260,12 @@ class ApiTests(unittest.TestCase):
                                      'Moderator': {'user:read', 'menu:read', 'role:read',
                                                    'product:read', 'product:write', 'product:update',
                                                    'product:delete', 'cart:read', 'cart:write',
-                                                   'cart:update', 'cart:delete'},
+                                                   'cart:update', 'cart:delete', 'vacancy:read',
+                                                   'vacancy:write', 'vacancy:update', 'vacancy:delete',
+                                                   'vacancy:archive'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
-                                              'cart:read', 'cart:write', 'cart:update', 'cart:delete'}})
+                                              'cart:read', 'cart:write', 'cart:update', 'cart:delete',
+                                              'vacancy:read'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -245,7 +278,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),29)
+        self.assertEqual(len(spec['paths']),35)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -408,7 +441,50 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('GET', '/api/user/get_users', token=token)[0], 401)
 
 
-    def test_15_product_forms(self):
+    def test_15_vacancies(self):
+        # Read access is available to every authenticated role.
+        for uid in (1, 2, 3):
+            self.assertEqual(self.call('GET', '/api/vacancy/get_vacancies', uid=uid)[0], 200)
+        self.assertEqual(self.call('GET', '/api/vacancy/get_vacancies', uid=None)[0], 401)
+        self.assertEqual(self.call('POST', '/api/vacancy/create_vacancy', {
+            'vacancy_title': 'Denied', 'vacancy_description': 'x', 'vacancy_topic': 'it'
+        }, uid=2)[0], 403)
+
+        # Moderator is allowed by vacancy permissions to create/update/archive/delete.
+        payload = {'vacancy_title': 'Python developer', 'vacancy_description': 'FastAPI role',
+                   'vacancy_topic': 'it', 'vacancy_salary_min': '1000.00',
+                   'vacancy_salary_max': '2000.00', 'vacancy_location': 'Moscow'}
+        status, vacancy = self.call('POST', '/api/vacancy/create_vacancy', payload, uid=3)
+        self.assertEqual(status, 201, vacancy)
+        vacancy_id = vacancy['vacancy_id']
+        self.assertEqual(vacancy['vacancy_is_archived'], 0)
+
+        # Topic filter and pagination.
+        status, result = self.call('GET', '/api/vacancy/get_vacancies?topic=it&page=1&limit=1', uid=2)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result['vacancies']), 1)
+        self.assertEqual(result['vacancies'][0]['vacancy_topic'], 'it')
+        self.assertEqual(result['page'], 1)
+        self.assertEqual(self.call('GET', '/api/vacancy/get_vacancies?page=0')[0], 422)
+
+        updated_payload = dict(payload, vacancy_title='Senior Python developer')
+        status, updated = self.call('PUT', f'/api/vacancy/update_vacancy/{vacancy_id}', updated_payload, uid=3)
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated['vacancy_title'], 'Senior Python developer')
+
+        # Archiving hides the entry by default but allows include_archived=true.
+        status, archived = self.call('POST', f'/api/vacancy/archive_vacancy/{vacancy_id}', uid=3)
+        self.assertEqual(status, 200, archived)
+        self.assertEqual(self.call('GET', '/api/vacancy/get_vacancies?topic=it')[1]['vacancies'], [])
+        status, archived_list = self.call('GET', '/api/vacancy/get_vacancies?topic=it&include_archived=true')
+        self.assertEqual(len(archived_list['vacancies']), 1)
+        self.assertEqual(archived_list['vacancies'][0]['vacancy_is_archived'], 1)
+        self.assertEqual(self.call('POST', f'/api/vacancy/archive_vacancy/{vacancy_id}', uid=3)[0], 404)
+        self.assertEqual(self.call('PUT', f'/api/vacancy/update_vacancy/{vacancy_id}', updated_payload, uid=2)[0], 403)
+        self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{vacancy_id}', uid=3)[0], 200)
+        self.assertEqual(self.call('GET', f'/api/vacancy/get_vacancy_by_id/{vacancy_id}')[0], 404)
+
+    def test_16_product_forms(self):
         with urllib.request.urlopen(self.base + '/api/product-form/create', timeout=15) as page:
             self.assertEqual(page.status, 200)
             html = page.read().decode()

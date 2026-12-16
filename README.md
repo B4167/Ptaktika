@@ -10,7 +10,7 @@ Python 3.11, FastAPI, MySQL 8. Проект содержит пользоват�
 - `database/schema.sql` также содержит обе таблицы разрешений.
 - `application/services/` — операции с пользователями, сессиями, ролями, меню, товарами и корзиной.
 - `infrastructure/db/` — подключение MySQL и пример локальной конфигурации.
-- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission); `chat_router.py` — чат по WebSocket, `product_form_router.py` — HTML-формы создания и обновления товаров.
+- `interfaces/api/` — маршруты, модели запросов и Depends-проверки (require_role, require_permission); `chat_router.py` — WebSocket чат, `product_form_router.py` — формы товаров, `vacancy_router.py` — вакансии.
 - `database/schema.sql` — структура десяти таблиц без строковых данных.
 - `tests/test_api.py` — интеграционные проверки на отдельной временной БД.
 - `docs/REPORT.md` — отчёт об исправлениях и проверках.
@@ -44,6 +44,17 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 ```
 
 **Полный бэкап пересоздаёт ptaktika.** Для пустой базы можно применить database/schema.sql, но он не содержит строк данных. Публичный GitHub содержит только схему: реквизиты MySQL, полные дампы и действующие сессии в Git не публикуются. Исходный архив для преподавателя дополнительно содержит локальную конфигурацию для совместимости с предыдущими заданиями.
+
+## Вакансии
+
+- GET `/api/vacancy/get_vacancies?topic=it&page=1&limit=10` — список с фильтром по точной теме и пагинацией. По умолчанию архив скрыт; `include_archived=true` включает архив.
+- GET `/api/vacancy/get_vacancy_by_id/{vacancy_id}` — получить одну вакансию.
+- POST `/api/vacancy/create_vacancy` — создать (`vacancy:write`).
+- PUT `/api/vacancy/update_vacancy/{vacancy_id}` — обновить (`vacancy:update`).
+- POST `/api/vacancy/archive_vacancy/{vacancy_id}` — перенести в архив (`vacancy:archive`, мягкое удаление).
+- DELETE `/api/vacancy/delete_vacancy/{vacancy_id}` — физически удалить (`vacancy:delete`).
+
+Read доступен всем авторизованным ролям; Administrator и Moderator имеют запись/обновление/архивацию/удаление. Темы передаются строкой, например `it`, `бухгалтерия`, `производство`.
 
 ## Проверка доступа
 

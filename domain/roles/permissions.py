@@ -22,3 +22,8 @@ class Permissions(Enum):
     CartWrite = "cart:write"
     CartUpdate = "cart:update"
     CartDelete = "cart:delete"
+    VacancyRead = "vacancy:read"
+    VacancyWrite = "vacancy:write"
+    VacancyUpdate = "vacancy:update"
+    VacancyDelete = "vacancy:delete"
+    VacancyArchive = "vacancy:archive"

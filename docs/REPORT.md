@@ -57,6 +57,23 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Раздел вакансий
+
+Добавлены таблица `vacancies` и permissions `vacancy:read`, `vacancy:write`, `vacancy:update`, `vacancy:delete`, `vacancy:archive`.
+
+Эндпоинты:
+
+- GET `/api/vacancy/get_vacancies` — фильтр по точному topic, page/limit, опционально include_archived;
+- GET `/api/vacancy/get_vacancy_by_id/{id}`;
+- POST `/api/vacancy/create_vacancy` — vacancy:write;
+- PUT `/api/vacancy/update_vacancy/{id}` — vacancy:update;
+- POST `/api/vacancy/archive_vacancy/{id}` — vacancy:archive, мягкое удаление;
+- DELETE `/api/vacancy/delete_vacancy/{id}` — vacancy:delete, физическое удаление.
+
+Чтение получают все роли. Administrator и Moderator имеют все права на запись. User имеет только vacancy:read. Архивные вакансии скрыты по умолчанию; `include_archived=true` включает их в ответ.
+
+Тестами проверены: доступ чтения всех ролей и анонима, запрет записи User, создание/обновление Moderator, topic-фильтр, пагинация и валидация page, перенос в архив, отображение архивной вакансии, повторная архивация/неизвестный ID и физическое удаление.
+
 ## Задание (доступ администратора)
 
 Механизм `Depends(require_role(UserRoles.Administrator))` из предыдущего задания для пользователей заменён пермишенами user:*, описанными ниже; в текущей версии весь API проверяет пермишены.

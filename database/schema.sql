@@ -110,4 +110,20 @@ CREATE TABLE cart (
   CONSTRAINT cart_user_fk FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE vacancies (
+  vacancy_id INT NOT NULL AUTO_INCREMENT,
+  vacancy_title VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  vacancy_description TEXT COLLATE utf8mb4_unicode_ci NOT NULL,
+  vacancy_topic VARCHAR(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  vacancy_salary_min DECIMAL(10,2) DEFAULT NULL,
+  vacancy_salary_max DECIMAL(10,2) DEFAULT NULL,
+  vacancy_location VARCHAR(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  vacancy_is_archived TINYINT(1) NOT NULL DEFAULT 0,
+  vacancy_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  vacancy_updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (vacancy_id),
+  KEY vacancies_topic_idx (vacancy_topic),
+  KEY vacancies_archived_created_idx (vacancy_is_archived,vacancy_created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS=1;
