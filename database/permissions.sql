@@ -18,7 +18,10 @@ CREATE TABLE role_permission (
   COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO permission (permission_name) VALUES
-    ('user:read'),
-    ('user:write'),
-    ('user:update'),
-    ('user:delete');
+    ('user:read'), ('user:write'), ('user:update'), ('user:delete'),
+    ('menu:read'), ('menu:write'), ('menu:update'), ('menu:delete'),
+    ('role:read'), ('role:write'), ('role:update'), ('role:delete'),
+    ('product:read'), ('product:write'), ('product:update'), ('product:delete'),
+    ('cart:read'), ('cart:write'), ('cart:update'), ('cart:delete'),
+    ('vacancy:read'), ('vacancy:write'), ('vacancy:update'), ('vacancy:delete'), ('vacancy:archive')
+ON DUPLICATE KEY UPDATE permission_name = VALUES(permission_name);
