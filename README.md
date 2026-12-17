@@ -45,6 +45,15 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 **Полный бэкап пересоздаёт ptaktika.** Для пустой базы можно применить database/schema.sql, но он не содержит строк данных. Публичный GitHub содержит только схему: реквизиты MySQL, полные дампы и действующие сессии в Git не публикуются. Исходный архив для преподавателя дополнительно содержит локальную конфигурацию для совместимости с предыдущими заданиями.
 
+## Отклики на вакансии
+
+- `POST /api/vacancy/apply/{vacancy_id}` — отклик текущего пользователя; используется permission `vacancy:apply`.
+- `GET /api/vacancy/my_applications` — свои отклики; также нужен `vacancy:apply`.
+
+Создающий вакансию пользователь сохраняется в `vacancies.created_by_user_id`. Отклики хранятся в `vacancy_applications` с FK на вакансию и пользователя и уникальной парой (вакансия, пользователь). Владелец получает уведомление на `users.user_email` через `email.message.EmailMessage` и `smtplib`.
+
+SMTP задаётся только переменными окружения: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_SSL`, `SMTP_STARTTLS`. Если SMTP не настроен, отклик сохраняется, а API возвращает `email_status=not_configured`; пароль SMTP не хранится в проекте.
+
 ## Вакансии
 
 - GET `/api/vacancy/get_vacancies?topic=it&page=1&limit=10` — список с фильтром по точной теме и пагинацией. По умолчанию архив скрыт; `include_archived=true` включает архив.

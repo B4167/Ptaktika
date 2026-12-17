@@ -57,6 +57,22 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Отклики и почтовое уведомление
+
+Добавлено поле `vacancies.created_by_user_id` с FK на `users.user_id` и таблица `vacancy_applications`: FK на `vacancies.vacancy_id` и `users.user_id`, уникальная пара vacancy_id/user_id, applied_at. Для текущего пользователя добавлены:
+
+- POST `/api/vacancy/apply/{vacancy_id}` — сохраняет отклик, запрещает повторный отклик (409) и отклик на собственную вакансию (400);
+- GET `/api/vacancy/my_applications` — список собственных откликов.
+
+Владелец вакансии определяется по `created_by_user_id`, его `user_email` используется как получатель. Письмо строится стандартным `email.message.EmailMessage` с темой вакансии и текстом:
+
+    ID Пользователя: {id откликнувшегося}
+    Логин: {логин пользователя}
+
+Отправка выполняется через стандартный `smtplib`; SMTP-параметры читаются из переменных окружения, секреты в проект не записываются. Если SMTP не настроен, отклик всё равно сохраняется и API возвращает `email_status=not_configured`. В тесте SMTP замокан без сети; отдельно проверен статус отправки `sent`.
+
+Перед миграцией сохранён резервный дамп в `Ptaktika_applications_safety_20261217_114704`.
+
 ## Раздел вакансий
 
 Добавлены таблица `vacancies` и permissions `vacancy:read`, `vacancy:write`, `vacancy:update`, `vacancy:delete`, `vacancy:archive`.

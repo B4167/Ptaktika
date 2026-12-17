@@ -27,3 +27,4 @@ class Permissions(Enum):
     VacancyUpdate = "vacancy:update"
     VacancyDelete = "vacancy:delete"
     VacancyArchive = "vacancy:archive"
+    VacancyApply = "vacancy:apply"

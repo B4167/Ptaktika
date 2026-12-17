@@ -46,6 +46,7 @@ class ApiTests(unittest.TestCase):
                 # Ensure the current vacancy migration exists in this isolated DB.
                 q.execute("""CREATE TABLE IF NOT EXISTS vacancies (
                     vacancy_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    created_by_user_id BIGINT UNSIGNED NOT NULL,
                     vacancy_title VARCHAR(255) NOT NULL,
                     vacancy_description TEXT NOT NULL,
                     vacancy_topic VARCHAR(100) NOT NULL,
@@ -56,7 +57,19 @@ class ApiTests(unittest.TestCase):
                     vacancy_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     vacancy_updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     KEY vacancies_topic_idx (vacancy_topic),
-                    KEY vacancies_archived_created_idx (vacancy_is_archived,vacancy_created_at)
+                    KEY vacancies_archived_created_idx (vacancy_is_archived,vacancy_created_at),
+                    KEY vacancies_created_by_idx (created_by_user_id),
+                    CONSTRAINT vacancies_created_by_user_fk FOREIGN KEY(created_by_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS vacancy_applications (
+                    application_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    vacancy_id INT NOT NULL,
+                    user_id BIGINT UNSIGNED NOT NULL,
+                    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY vacancy_applications_vacancy_user_unique (vacancy_id,user_id),
+                    KEY vacancy_applications_user_idx (user_id),
+                    CONSTRAINT vacancy_applications_vacancy_fk FOREIGN KEY(vacancy_id) REFERENCES vacancies(vacancy_id) ON DELETE CASCADE,
+                    CONSTRAINT vacancy_applications_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
                 from domain.roles.permissions import Permissions
                 for permission in Permissions:
@@ -64,8 +77,8 @@ class ApiTests(unittest.TestCase):
                               (permission.value,))
                 role_links = {
                     1: [p.value for p in Permissions],
-                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead')],
-                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive')],
+                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply')],
+                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply')],
                 }
                 for role_id, names in role_links.items():
                     for permission_name in names:
@@ -262,10 +275,10 @@ class ApiTests(unittest.TestCase):
                                                    'product:delete', 'cart:read', 'cart:write',
                                                    'cart:update', 'cart:delete', 'vacancy:read',
                                                    'vacancy:write', 'vacancy:update', 'vacancy:delete',
-                                                   'vacancy:archive'},
+                                                   'vacancy:archive', 'vacancy:apply'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
                                               'cart:read', 'cart:write', 'cart:update', 'cart:delete',
-                                              'vacancy:read'}})
+                                              'vacancy:read', 'vacancy:apply'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -278,7 +291,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),35)
+        self.assertEqual(len(spec['paths']),37)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -483,6 +496,45 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT', f'/api/vacancy/update_vacancy/{vacancy_id}', updated_payload, uid=2)[0], 403)
         self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{vacancy_id}', uid=3)[0], 200)
         self.assertEqual(self.call('GET', f'/api/vacancy/get_vacancy_by_id/{vacancy_id}')[0], 404)
+
+        # Application: User applies to an Administrator-owned vacancy.
+        apply_payload = dict(payload, vacancy_title='Backend application target')
+        status, owned = self.call('POST', '/api/vacancy/create_vacancy', apply_payload, uid=1)
+        self.assertEqual(status, 201, owned)
+        owned_id = owned['vacancy_id']
+        status, application = self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=2)
+        self.assertEqual(status, 201, application)
+        self.assertEqual(application['status'], 'applied')
+        self.assertEqual(application['email_status'], 'not_configured')
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=2)[0], 409)
+        status, mine = self.call('GET', '/api/vacancy/my_applications', uid=2)
+        self.assertEqual(status, 200, mine)
+        self.assertTrue(any(item['vacancy_id'] == owned_id for item in mine['applications']))
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=1)[0], 400)
+        self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{owned_id}', uid=1)[0], 200)
+
+        # Without SMTP credentials the saved application reports a safe status.
+        status, owned = self.call('POST', '/api/vacancy/create_vacancy', apply_payload, uid=1)
+        self.assertEqual(status, 201)
+        status, saved = self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', uid=2)
+        self.assertEqual(status, 201, saved)
+        self.assertEqual(saved['email_status'], 'not_configured')
+        self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{owned["vacancy_id"]}', uid=1)[0], 200)
+
+        # Build EmailMessage and exercise smtplib through a local mock; no network.
+        import os
+        from unittest.mock import patch
+        from application.services.email_service import send_vacancy_application_notification
+        class FakeSmtp:
+            def __init__(self, *args, **kwargs): self.messages = []
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def send_message(self, message): self.messages.append(message)
+        with patch.dict(os.environ, {'SMTP_HOST':'mock.local','SMTP_FROM':'owner@example.com', 'SMTP_USE_SSL':'true'}, clear=False):
+            with patch('application.services.email_service.smtplib.SMTP_SSL', FakeSmtp):
+                self.assertEqual(send_vacancy_application_notification(
+                    recipient='owner@example.com', applicant_user_id=2,
+                    applicant_login='maria_smirnova', vacancy_title='Backend'), 'sent')
 
     def test_16_product_forms(self):
         with urllib.request.urlopen(self.base + '/api/product-form/create', timeout=15) as page:

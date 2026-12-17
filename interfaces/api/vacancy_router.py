@@ -1,9 +1,12 @@
 from decimal import Decimal
+import smtplib
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
-from pymysql import Connection
+from pymysql import Connection, IntegrityError
 
+from application.services.email_service import send_vacancy_application_notification
+from application.services.session_service import SessionService
 from application.services.vacancy_service import VacancyService
 from domain.roles.permissions import Permissions
 from infrastructure.db.mysql import mysql_conn
@@ -15,6 +18,7 @@ can_write = Depends(require_permission(Permissions.VacancyWrite))
 can_update = Depends(require_permission(Permissions.VacancyUpdate))
 can_archive = Depends(require_permission(Permissions.VacancyArchive))
 can_delete = Depends(require_permission(Permissions.VacancyDelete))
+can_apply = Depends(require_permission(Permissions.VacancyApply))
 
 
 class VacancyInput(BaseModel):
@@ -56,8 +60,9 @@ def get_vacancy(vacancy_id: int, conn: Connection = Depends(mysql_conn)):
 
 @router.post("/create_vacancy", status_code=201, dependencies=[can_write],
              summary="Создать вакансию")
-def create_vacancy(vacancy: VacancyInput, conn: Connection = Depends(mysql_conn)):
-    return VacancyService(conn).create_vacancy(**vacancy.model_dump())
+def create_vacancy(vacancy: VacancyInput, user_id: int = can_write,
+                   conn: Connection = Depends(mysql_conn)):
+    return VacancyService(conn).create_vacancy(user_id, **vacancy.model_dump())
 
 
 @router.put("/update_vacancy/{vacancy_id}", dependencies=[can_update],
@@ -76,6 +81,44 @@ def archive_vacancy(vacancy_id: int, conn: Connection = Depends(mysql_conn)):
     if not VacancyService(conn).archive_vacancy(vacancy_id):
         raise HTTPException(status_code=404, detail="Vacancy not found or already archived")
     return {"vacancy_id": vacancy_id, "archived": True}
+
+
+@router.post("/apply/{vacancy_id}", status_code=201, dependencies=[can_apply],
+             summary="Откликнуться на вакансию")
+def apply_to_vacancy(vacancy_id: int, user_id: int = can_apply,
+                     conn: Connection = Depends(mysql_conn)):
+    service = VacancyService(conn)
+    try:
+        application = service.create_application(vacancy_id, user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except IntegrityError as exc:
+        if exc.args and exc.args[0] == 1062:
+            raise HTTPException(status_code=409, detail="Вы уже откликались на эту вакансию")
+        raise
+    if application is None:
+        raise HTTPException(status_code=404, detail="Active vacancy not found")
+
+    try:
+        email_status = send_vacancy_application_notification(
+            recipient=application['owner_email'],
+            applicant_user_id=user_id,
+            applicant_login=application['applicant_login'],
+            vacancy_title=application['vacancy_title'],
+        )
+        return {"application_id": application['application_id'], "vacancy_id": vacancy_id,
+                "status": "applied", "email_status": email_status}
+    except (OSError, smtplib.SMTPException) as exc:
+        # Application is committed before SMTP is called: email failure must not lose it.
+        return {"application_id": application['application_id'], "vacancy_id": vacancy_id,
+                "status": "applied", "email_status": "failed",
+                "email_error": str(exc)[:300]}
+
+
+@router.get("/my_applications", dependencies=[can_apply], summary="Мои отклики на вакансии")
+def get_my_vacancy_applications(user_id: int = can_apply,
+                                conn: Connection = Depends(mysql_conn)):
+    return {"applications": VacancyService(conn).get_applications_by_user(user_id)}
 
 
 @router.delete("/delete_vacancy/{vacancy_id}", dependencies=[can_delete],

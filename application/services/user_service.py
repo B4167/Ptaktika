@@ -104,7 +104,7 @@ class UserService:
                 if cursor.fetchone() is None:
                     self.connection.rollback()
                     return False
-                for table in ('users_sessions', 'users_roles', 'users_menu_items', 'cart'):
+                for table in ('users_sessions', 'users_roles', 'users_menu_items', 'cart', 'vacancy_applications'):
                     cursor.execute(f"DELETE FROM {table} WHERE user_id = %s", (user_id,))
                 cursor.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
             self.connection.commit()
