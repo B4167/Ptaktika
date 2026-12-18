@@ -28,3 +28,7 @@ class Permissions(Enum):
     VacancyDelete = "vacancy:delete"
     VacancyArchive = "vacancy:archive"
     VacancyApply = "vacancy:apply"
+    ResumeRead = "resume:read"
+    ResumeWrite = "resume:write"
+    ResumeUpdate = "resume:update"
+    ResumeDelete = "resume:delete"

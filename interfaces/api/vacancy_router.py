@@ -21,6 +21,10 @@ can_delete = Depends(require_permission(Permissions.VacancyDelete))
 can_apply = Depends(require_permission(Permissions.VacancyApply))
 
 
+class VacancyApplicationInput(BaseModel):
+    resume_id: int = Field(gt=0)
+
+
 class VacancyInput(BaseModel):
     vacancy_title: str = Field(min_length=1, max_length=255)
     vacancy_description: str = Field(min_length=1)
@@ -85,11 +89,12 @@ def archive_vacancy(vacancy_id: int, conn: Connection = Depends(mysql_conn)):
 
 @router.post("/apply/{vacancy_id}", status_code=201, dependencies=[can_apply],
              summary="Откликнуться на вакансию")
-def apply_to_vacancy(vacancy_id: int, user_id: int = can_apply,
+def apply_to_vacancy(vacancy_id: int, application: VacancyApplicationInput,
+                     user_id: int = can_apply,
                      conn: Connection = Depends(mysql_conn)):
     service = VacancyService(conn)
     try:
-        application = service.create_application(vacancy_id, user_id)
+        application = service.create_application(vacancy_id, user_id, application.resume_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except IntegrityError as exc:
@@ -105,6 +110,7 @@ def apply_to_vacancy(vacancy_id: int, user_id: int = can_apply,
             applicant_user_id=user_id,
             applicant_login=application['applicant_login'],
             vacancy_title=application['vacancy_title'],
+            resume_url=f'/api/resume/{application["resume_id"]}',
         )
         return {"application_id": application['application_id'], "vacancy_id": vacancy_id,
                 "status": "applied", "email_status": email_status}

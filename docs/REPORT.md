@@ -57,6 +57,19 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Резюме и отклик с resume_id
+
+Добавлены таблица `resumes` и отдельный роутер `/api/resume`.
+Резюме содержит ФИО, телефон, email, JSON-массив `work_experience` с period/position/responsibilities и JSON-массив `skills`.
+
+- POST `/api/resume/create` — создание своего резюме;
+- GET `/api/resume/all` — список резюме авторизованных пользователей;
+- GET `/api/resume/{id}` — просмотр резюме авторизованным пользователем;
+- PUT `/api/resume/{id}` — обновление только владельцем;
+- DELETE `/api/resume/{id}` — удаление только владельцем.
+
+Добавлены отдельные permissions resume:read/write/update/delete. В таблице `vacancy_applications` появился обязательный `resume_id` с FK на resumes. POST `/api/vacancy/apply/{vacancy_id}` теперь требует JSON `{"resume_id": id}`, проверяет принадлежность резюме текущему пользователю и при успехе добавляет в email ссылку `/api/resume/{id}`. В тестах проверены отсутствие resume_id (422), чужое резюме (404), успешный отклик и EmailMessage/smtplib mock с resume URL.
+
 ## Отклики и почтовое уведомление
 
 Добавлено поле `vacancies.created_by_user_id` с FK на `users.user_id` и таблица `vacancy_applications`: FK на `vacancies.vacancy_id` и `users.user_id`, уникальная пара vacancy_id/user_id, applied_at. Для текущего пользователя добавлены:

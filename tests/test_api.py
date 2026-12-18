@@ -71,14 +71,36 @@ class ApiTests(unittest.TestCase):
                     CONSTRAINT vacancy_applications_vacancy_fk FOREIGN KEY(vacancy_id) REFERENCES vacancies(vacancy_id) ON DELETE CASCADE,
                     CONSTRAINT vacancy_applications_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS resumes (
+                    resume_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    user_id BIGINT UNSIGNED NOT NULL,
+                    full_name VARCHAR(255) NOT NULL,
+                    phone VARCHAR(50) NOT NULL,
+                    email VARCHAR(255) NOT NULL,
+                    work_experience JSON NOT NULL,
+                    skills JSON NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY resumes_user_unique (user_id),
+                    CONSTRAINT resumes_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=%s AND table_name='vacancy_applications' AND column_name='resume_id'", (cls.db,))
+                if q.fetchone()[0] == 0:
+                    q.execute('ALTER TABLE vacancy_applications ADD COLUMN resume_id INT NULL AFTER user_id')
+                    q.execute('ALTER TABLE vacancy_applications ADD KEY vacancy_applications_vacancy_idx (vacancy_id)')
+                    q.execute('ALTER TABLE vacancy_applications DROP INDEX vacancy_applications_vacancy_user_unique')
+                    q.execute('ALTER TABLE vacancy_applications ADD UNIQUE KEY vacancy_applications_vacancy_user_resume_unique (vacancy_id,user_id,resume_id)')
+                    q.execute('ALTER TABLE vacancy_applications ADD KEY vacancy_applications_resume_idx (resume_id)')
+                    q.execute('ALTER TABLE vacancy_applications ADD CONSTRAINT vacancy_applications_resume_fk FOREIGN KEY(resume_id) REFERENCES resumes(resume_id) ON DELETE CASCADE')
+                    q.execute('ALTER TABLE vacancy_applications MODIFY resume_id INT NOT NULL')
                 from domain.roles.permissions import Permissions
                 for permission in Permissions:
                     q.execute("INSERT INTO permission(permission_name) VALUES(%s) ON DUPLICATE KEY UPDATE permission_name=VALUES(permission_name)",
                               (permission.value,))
                 role_links = {
                     1: [p.value for p in Permissions],
-                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply')],
-                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply')],
+                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete')],
+                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete')],
                 }
                 for role_id, names in role_links.items():
                     for permission_name in names:
@@ -86,6 +108,9 @@ class ApiTests(unittest.TestCase):
                                      SELECT %s,permission_id FROM permission WHERE permission_name=%s
                                      ON DUPLICATE KEY UPDATE role_id=VALUES(role_id)""",
                                   (role_id, permission_name))
+                q.execute("INSERT INTO resumes(user_id,full_name,phone,email,work_experience,skills) VALUES(2,'Maria Smirnova','+79990000002','maria.smirnova@example.com','[]','[\"python\"]')")
+                q.execute('SELECT resume_id FROM resumes WHERE user_id=2')
+                cls.test_resume_id = q.fetchone()[0]
                 cls.tokens = {}
                 for uid in (1, 2, 3):
                     token = uuid.uuid4().hex
@@ -275,10 +300,10 @@ class ApiTests(unittest.TestCase):
                                                    'product:delete', 'cart:read', 'cart:write',
                                                    'cart:update', 'cart:delete', 'vacancy:read',
                                                    'vacancy:write', 'vacancy:update', 'vacancy:delete',
-                                                   'vacancy:archive', 'vacancy:apply'},
+                                                   'vacancy:archive', 'vacancy:apply', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
                                               'cart:read', 'cart:write', 'cart:update', 'cart:delete',
-                                              'vacancy:read', 'vacancy:apply'}})
+                                              'vacancy:read', 'vacancy:apply', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -291,7 +316,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),37)
+        self.assertEqual(len(spec['paths']),40)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -502,21 +527,21 @@ class ApiTests(unittest.TestCase):
         status, owned = self.call('POST', '/api/vacancy/create_vacancy', apply_payload, uid=1)
         self.assertEqual(status, 201, owned)
         owned_id = owned['vacancy_id']
-        status, application = self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=2)
+        status, application = self.call('POST', f'/api/vacancy/apply/{owned_id}', {'resume_id': self.test_resume_id}, uid=2)
         self.assertEqual(status, 201, application)
         self.assertEqual(application['status'], 'applied')
         self.assertEqual(application['email_status'], 'not_configured')
-        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=2)[0], 409)
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', {'resume_id': self.test_resume_id}, uid=2)[0], 409)
         status, mine = self.call('GET', '/api/vacancy/my_applications', uid=2)
         self.assertEqual(status, 200, mine)
         self.assertTrue(any(item['vacancy_id'] == owned_id for item in mine['applications']))
-        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', uid=1)[0], 400)
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned_id}', {'resume_id': self.test_resume_id}, uid=1)[0], 400)
         self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{owned_id}', uid=1)[0], 200)
 
         # Without SMTP credentials the saved application reports a safe status.
         status, owned = self.call('POST', '/api/vacancy/create_vacancy', apply_payload, uid=1)
         self.assertEqual(status, 201)
-        status, saved = self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', uid=2)
+        status, saved = self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', {'resume_id': self.test_resume_id}, uid=2)
         self.assertEqual(status, 201, saved)
         self.assertEqual(saved['email_status'], 'not_configured')
         self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{owned["vacancy_id"]}', uid=1)[0], 200)
@@ -534,7 +559,35 @@ class ApiTests(unittest.TestCase):
             with patch('application.services.email_service.smtplib.SMTP_SSL', FakeSmtp):
                 self.assertEqual(send_vacancy_application_notification(
                     recipient='owner@example.com', applicant_user_id=2,
-                    applicant_login='maria_smirnova', vacancy_title='Backend'), 'sent')
+                    applicant_login='maria_smirnova', vacancy_title='Backend', resume_url='/api/resume/1'), 'sent')
+
+    def test_16_resumes_and_application_resume_required(self):
+        resume = {
+            'full_name': 'Ivan Petrov', 'phone': '+79990000001',
+            'email': 'ivan.petrov@example.com',
+            'work_experience': [{'period': '2020-2024', 'position': 'Developer', 'responsibilities': 'API'}],
+            'skills': ['Python', 'FastAPI']
+        }
+        status, created = self.call('POST', '/api/resume/create', resume, uid=1)
+        self.assertEqual(status, 201, created)
+        rid = created['resume_id']
+        self.assertEqual(self.call('POST', '/api/resume/create', resume, uid=1)[0], 409)
+        self.assertEqual(self.call('GET', '/api/resume/all', uid=2)[0], 200)
+        self.assertEqual(self.call('GET', f'/api/resume/{rid}', uid=2)[1]['full_name'], 'Ivan Petrov')
+        changed = dict(resume, full_name='Ivan Updated')
+        self.assertEqual(self.call('PUT', f'/api/resume/{rid}', changed, uid=2)[0], 404)
+        self.assertEqual(self.call('PUT', f'/api/resume/{rid}', changed, uid=1)[1]['full_name'], 'Ivan Updated')
+        # Applying without resume_id is rejected by validation.
+        payload = {'vacancy_title': 'Resume target', 'vacancy_description': 'Backend', 'vacancy_topic': 'it'}
+        status, owned = self.call('POST', '/api/vacancy/create_vacancy', payload, uid=1)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', uid=2)[0], 422)
+        # Applicant must own the resume id.
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', {'resume_id': rid}, uid=2)[0], 404)
+        self.assertEqual(self.call('POST', f'/api/vacancy/apply/{owned["vacancy_id"]}', {'resume_id': self.test_resume_id}, uid=2)[0], 201)
+        self.assertEqual(self.call('DELETE', f'/api/resume/{rid}', uid=2)[0], 404)
+        self.assertEqual(self.call('DELETE', f'/api/resume/{rid}', uid=1)[0], 200)
+        self.assertEqual(self.call('DELETE', f'/api/vacancy/delete_vacancy/{owned["vacancy_id"]}', uid=1)[0], 200)
 
     def test_16_product_forms(self):
         with urllib.request.urlopen(self.base + '/api/product-form/create', timeout=15) as page:

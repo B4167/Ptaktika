@@ -4,7 +4,8 @@ from email.message import EmailMessage
 
 
 def send_vacancy_application_notification(*, recipient: str, applicant_user_id: int,
-                                          applicant_login: str, vacancy_title: str) -> str:
+                                          applicant_login: str, vacancy_title: str,
+                                          resume_url: str) -> str:
     """Send application notice using stdlib EmailMessage/smtplib.
 
     SMTP config uses SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD,
@@ -30,6 +31,7 @@ def send_vacancy_application_notification(*, recipient: str, applicant_user_id: 
     message.set_content(
         f"ID Пользователя: {applicant_user_id}\n"
         f"Логин: {applicant_login}\n"
+        f"Ссылка на резюме: {resume_url}\n"
     )
 
     if use_ssl:

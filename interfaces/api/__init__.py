@@ -9,6 +9,7 @@ from .role_router import router as role_router
 from .user_router import router as user_router
 from .user_form_router import router as user_form_router
 from .vacancy_router import router as vacancy_router
+from .resume_router import router as resume_router
 
 router = APIRouter(prefix="/api")
 
@@ -21,3 +22,4 @@ router.include_router(product_form_router)
 router.include_router(cart_router)
 router.include_router(chat_router)
 router.include_router(vacancy_router)
+router.include_router(resume_router)

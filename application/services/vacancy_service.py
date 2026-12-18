@@ -55,11 +55,10 @@ class VacancyService:
         self.connection.commit()
         return self.get_vacancy_by_id(vacancy_id)
 
-    def create_application(self, vacancy_id: int, user_id: int) -> dict | None:
+    def create_application(self, vacancy_id: int, user_id: int, resume_id: int) -> dict | None:
         with self.connection.cursor(pymysql.cursors.DictCursor) as cursor:
             cursor.execute("""SELECT v.vacancy_id, v.vacancy_title, v.vacancy_is_archived,
-                                      v.created_by_user_id,
-                                      owner.user_email AS owner_email,
+                                      v.created_by_user_id, owner.user_email AS owner_email,
                                       applicant.user_login AS applicant_login
                                FROM vacancies v
                                JOIN users owner ON owner.user_id=v.created_by_user_id
@@ -70,11 +69,15 @@ class VacancyService:
                 return None
             if vacancy['created_by_user_id'] == user_id:
                 raise ValueError("Нельзя откликнуться на собственную вакансию")
-            cursor.execute("INSERT INTO vacancy_applications (vacancy_id,user_id) VALUES (%s,%s)",
-                           (vacancy_id, user_id))
+            cursor.execute("SELECT resume_id FROM resumes WHERE resume_id=%s AND user_id=%s",
+                           (resume_id, user_id))
+            if cursor.fetchone() is None:
+                return None
+            cursor.execute("INSERT INTO vacancy_applications (vacancy_id,user_id,resume_id) VALUES (%s,%s,%s)",
+                           (vacancy_id, user_id, resume_id))
             application_id = cursor.lastrowid
         self.connection.commit()
-        return {"application_id": application_id, **vacancy, "applicant_user_id": user_id}
+        return {"application_id": application_id, **vacancy, "applicant_user_id": user_id, "resume_id": resume_id}
 
     def get_application_by_vacancy_and_user(self, vacancy_id: int, user_id: int):
         with self.connection.cursor(pymysql.cursors.DictCursor) as cursor:
