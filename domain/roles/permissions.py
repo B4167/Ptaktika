@@ -32,3 +32,8 @@ class Permissions(Enum):
     ResumeWrite = "resume:write"
     ResumeUpdate = "resume:update"
     ResumeDelete = "resume:delete"
+    GroupRead = "group:read"
+    GroupWrite = "group:write"
+    GroupUpdate = "group:update"
+    GroupDelete = "group:delete"
+    GroupMembers = "group:members"

@@ -45,6 +45,17 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 **Полный бэкап пересоздаёт ptaktika.** Для пустой базы можно применить database/schema.sql, но он не содержит строк данных. Публичный GitHub содержит только схему: реквизиты MySQL, полные дампы и действующие сессии в Git не публикуются. Исходный архив для преподавателя дополнительно содержит локальную конфигурацию для совместимости с предыдущими заданиями.
 
+## Группы пользователей
+
+- GET `/api/group/get_groups` — только id, название, описание всех групп;
+- GET `/api/group/get_group/{group_id}` — данные группы и массив user_ids участников;
+- POST `/api/group/create_group` — создание;
+- PUT `/api/group/update_group/{group_id}` — изменение информации;
+- PUT `/api/group/update_group_members/{group_id}` — полная замена массива участников;
+- DELETE `/api/group/delete_group/{group_id}` — удаление группы и связей.
+
+Связи хранятся в `group_users` с составным PK и FK. Read доступен всем авторизованным ролям, изменения — Administrator и Moderator через group:write/update/members/delete.
+
 ## Отклики на вакансии
 
 - `POST /api/vacancy/apply/{vacancy_id}` — отклик текущего пользователя; используется permission `vacancy:apply`.

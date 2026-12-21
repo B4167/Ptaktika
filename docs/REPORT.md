@@ -57,6 +57,14 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Группы пользователей
+
+Добавлены таблицы `groups` (id, название, описание) и `group_users` с составным PK `(group_id,user_id)` и FK на groups/users.
+
+Endpoints: GET get_groups возвращает только данные группы; GET get_group/{id} добавляет `user_ids`; POST create_group; PUT update_group/{id}; PUT update_group_members/{id} полностью заменяет участников; DELETE delete_group/{id} удаляет группу, связи каскадно удаляются.
+
+Права group:read, group:write, group:update, group:delete, group:members: чтение для всех авторизованных, изменения для Administrator и Moderator. Тест проверяет создание, чтение, обновление, замену участников, неизвестного пользователя и owner permissions.
+
 ## Резюме и отклик с resume_id
 
 Добавлены таблица `resumes` и отдельный роутер `/api/resume`.

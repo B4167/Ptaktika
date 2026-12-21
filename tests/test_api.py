@@ -111,6 +111,30 @@ class ApiTests(unittest.TestCase):
                 q.execute("INSERT INTO resumes(user_id,full_name,phone,email,work_experience,skills) VALUES(2,'Maria Smirnova','+79990000002','maria.smirnova@example.com','[]','[\"python\"]')")
                 q.execute('SELECT resume_id FROM resumes WHERE user_id=2')
                 cls.test_resume_id = q.fetchone()[0]
+                q.execute("""CREATE TABLE IF NOT EXISTS `groups` (
+                    group_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    group_name VARCHAR(255) NOT NULL,
+                    group_description TEXT NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS group_users (
+                    group_id INT NOT NULL,
+                    user_id BIGINT UNSIGNED NOT NULL,
+                    PRIMARY KEY(group_id,user_id), KEY group_users_user_idx(user_id),
+                    CONSTRAINT group_users_group_fk FOREIGN KEY(group_id) REFERENCES `groups`(group_id) ON DELETE CASCADE,
+                    CONSTRAINT group_users_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                from domain.roles.permissions import Permissions
+                for permission in Permissions:
+                    q.execute("INSERT INTO permission(permission_name) VALUES(%s) ON DUPLICATE KEY UPDATE permission_name=VALUES(permission_name)", (permission.value,))
+                group_plan={1:['GroupRead','GroupWrite','GroupUpdate','GroupDelete','GroupMembers'],
+                            2:['GroupRead'],3:['GroupRead','GroupWrite','GroupUpdate','GroupDelete','GroupMembers']}
+                for role_id,names in group_plan.items():
+                    for name in names:
+                        q.execute("""INSERT INTO role_permission(role_id,permission_id)
+                                     SELECT %s,permission_id FROM permission WHERE permission_name=%s
+                                     ON DUPLICATE KEY UPDATE role_id=VALUES(role_id)""", (role_id, Permissions[name].value))
                 cls.tokens = {}
                 for uid in (1, 2, 3):
                     token = uuid.uuid4().hex
@@ -300,10 +324,10 @@ class ApiTests(unittest.TestCase):
                                                    'product:delete', 'cart:read', 'cart:write',
                                                    'cart:update', 'cart:delete', 'vacancy:read',
                                                    'vacancy:write', 'vacancy:update', 'vacancy:delete',
-                                                   'vacancy:archive', 'vacancy:apply', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'},
+                                                   'vacancy:archive', 'vacancy:apply', 'group:read', 'group:write', 'group:update', 'group:delete', 'group:members', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
                                               'cart:read', 'cart:write', 'cart:update', 'cart:delete',
-                                              'vacancy:read', 'vacancy:apply', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'}})
+                                              'vacancy:read', 'vacancy:apply', 'group:read', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -316,7 +340,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),40)
+        self.assertEqual(len(spec['paths']),46)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -560,6 +584,25 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(send_vacancy_application_notification(
                     recipient='owner@example.com', applicant_user_id=2,
                     applicant_login='maria_smirnova', vacancy_title='Backend', resume_url='/api/resume/1'), 'sent')
+
+    def test_17_groups(self):
+        status, group = self.call('POST', '/api/group/create_group',
+                                  {'group_name':'Backend team','group_description':'API team'}, uid=3)
+        self.assertEqual(status, 201, group)
+        gid = group['group_id']
+        self.assertEqual(self.call('GET', '/api/group/get_groups', uid=2)[0], 200)
+        status, detail = self.call('GET', f'/api/group/get_group/{gid}', uid=2)
+        self.assertEqual(status, 200); self.assertEqual(detail['user_ids'], [])
+        status, detail = self.call('PUT', f'/api/group/update_group/{gid}',
+                                   {'group_name':'Updated team','group_description':'Updated'}, uid=3)
+        self.assertEqual(status, 200); self.assertEqual(detail['group_name'], 'Updated team')
+        status, members = self.call('PUT', f'/api/group/update_group_members/{gid}', {'user_ids':[1,2]}, uid=3)
+        self.assertEqual(status, 200); self.assertEqual(members['user_ids'], [1,2])
+        self.assertEqual(self.call('PUT', f'/api/group/update_group_members/{gid}', {'user_ids':[999999]}, uid=3)[0], 404)
+        self.assertEqual(self.call('PUT', f'/api/group/update_group/{gid}', {'group_name':'x','group_description':'x'}, uid=2)[0], 403)
+        self.assertEqual(self.call('DELETE', f'/api/group/delete_group/{gid}', uid=2)[0], 403)
+        self.assertEqual(self.call('DELETE', f'/api/group/delete_group/{gid}', uid=3)[0], 200)
+        self.assertEqual(self.call('GET', f'/api/group/get_group/{gid}', uid=1)[0], 404)
 
     def test_16_resumes_and_application_resume_required(self):
         resume = {
