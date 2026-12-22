@@ -340,7 +340,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),46)
+        self.assertEqual(len(spec['paths']),47)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -584,6 +584,27 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(send_vacancy_application_notification(
                     recipient='owner@example.com', applicant_user_id=2,
                     applicant_login='maria_smirnova', vacancy_title='Backend', resume_url='/api/resume/1'), 'sent')
+
+    def test_18_group_member_export(self):
+        status, group = self.call('POST', '/api/group/create_group',
+                                  {'group_name':'Export team','group_description':'JSON'}, uid=3)
+        self.assertEqual(status, 201, group)
+        gid = group['group_id']
+        self.assertEqual(self.call('PUT', f'/api/group/update_group_members/{gid}',
+                                   {'user_ids':[1,2]}, uid=3)[0], 200)
+        request = urllib.request.Request(self.base + f'/api/group/export/{gid}',
+                                         headers={'Cookie':'session_id='+self.tokens[2]})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn('attachment', response.headers.get('Content-Disposition', ''))
+            self.assertIn(f'group_{gid}_users.json', response.headers.get('Content-Disposition', ''))
+            payload = json.loads(response.read().decode())
+        self.assertEqual([u['user_id'] for u in payload['users']], [1, 2])
+        self.assertEqual(set(payload['users'][0]),
+                         {'user_id','user_first_name','user_last_name','user_login','user_email'})
+        self.assertEqual(self.call('GET', '/api/group/export/999999', uid=2)[0], 404)
+        self.assertEqual(self.call('GET', f'/api/group/export/{gid}', uid=None)[0], 401)
+        self.assertEqual(self.call('DELETE', f'/api/group/delete_group/{gid}', uid=3)[0], 200)
 
     def test_17_groups(self):
         status, group = self.call('POST', '/api/group/create_group',

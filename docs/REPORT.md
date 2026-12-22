@@ -57,6 +57,10 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Экспорт участников группы
+
+Добавлен GET `/api/group/export/{group_id}`. Endpoint формирует JSON вида `{"users": [...]}`, где каждый пользователь содержит user_id, user_first_name, user_last_name, user_login и user_email. HTTP-заголовок Content-Disposition скачивает файл `group_{id}_users.json`. Проверены Content-Type/attachment, точные поля, сортировка user_id, 404 для отсутствующей группы и 401 без сессии.
+
 ## Группы пользователей
 
 Добавлены таблицы `groups` (id, название, описание) и `group_users` с составным PK `(group_id,user_id)` и FK на groups/users.

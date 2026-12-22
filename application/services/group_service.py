@@ -56,6 +56,18 @@ class GroupService:
         self.connection.commit()
         return self.get_by_id(group_id)
 
+    def get_member_export(self, group_id: int) -> list | None:
+        with self.connection.cursor(pymysql.cursors.DictCursor) as cursor:
+            cursor.execute("SELECT group_id FROM `groups` WHERE group_id=%s", (group_id,))
+            if cursor.fetchone() is None:
+                return None
+            cursor.execute("""SELECT u.user_id, u.user_first_name, u.user_last_name,
+                                      u.user_login, u.user_email
+                               FROM group_users gu
+                               JOIN users u ON u.user_id=gu.user_id
+                               WHERE gu.group_id=%s ORDER BY u.user_id""", (group_id,))
+            return list(cursor.fetchall())
+
     def delete(self, group_id: int) -> bool:
         with self.connection.cursor() as cursor:
             cursor.execute("DELETE FROM `groups` WHERE group_id=%s", (group_id,))
