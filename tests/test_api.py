@@ -84,6 +84,16 @@ class ApiTests(unittest.TestCase):
                     UNIQUE KEY resumes_user_unique (user_id),
                     CONSTRAINT resumes_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS user_files (
+                    file_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    file_name VARCHAR(255) NOT NULL,
+                    file_path VARCHAR(500) NOT NULL,
+                    user_id BIGINT UNSIGNED NOT NULL,
+                    uploaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    KEY user_files_user_idx(user_id),
+                    CONSTRAINT user_files_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                from domain.roles.permissions import Permissions
                 q.execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=%s AND table_name='vacancy_applications' AND column_name='resume_id'", (cls.db,))
                 if q.fetchone()[0] == 0:
                     q.execute('ALTER TABLE vacancy_applications ADD COLUMN resume_id INT NULL AFTER user_id')
@@ -99,8 +109,8 @@ class ApiTests(unittest.TestCase):
                               (permission.value,))
                 role_links = {
                     1: [p.value for p in Permissions],
-                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete')],
-                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete')],
+                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite')],
+                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite')],
                 }
                 for role_id, names in role_links.items():
                     for permission_name in names:
@@ -324,10 +334,10 @@ class ApiTests(unittest.TestCase):
                                                    'product:delete', 'cart:read', 'cart:write',
                                                    'cart:update', 'cart:delete', 'vacancy:read',
                                                    'vacancy:write', 'vacancy:update', 'vacancy:delete',
-                                                   'vacancy:archive', 'vacancy:apply', 'group:read', 'group:write', 'group:update', 'group:delete', 'group:members', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'},
+                                                   'vacancy:archive', 'vacancy:apply', 'group:read', 'group:write', 'group:update', 'group:delete', 'group:members', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
                                               'cart:read', 'cart:write', 'cart:update', 'cart:delete',
-                                              'vacancy:read', 'vacancy:apply', 'group:read', 'resume:read', 'resume:write', 'resume:update', 'resume:delete'}})
+                                              'vacancy:read', 'vacancy:apply', 'group:read', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -340,7 +350,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),47)
+        self.assertEqual(len(spec['paths']),49)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -584,6 +594,31 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(send_vacancy_application_notification(
                     recipient='owner@example.com', applicant_user_id=2,
                     applicant_login='maria_smirnova', vacancy_title='Backend', resume_url='/api/resume/1'), 'sent')
+
+    def test_19_file_upload_and_list(self):
+        import io
+        from http.client import HTTPConnection
+        # urllib multipart body; endpoint is standard HTTP POST, not WebSocket.
+        boundary = '----PtaktikaBoundary'
+        content = b'hello file content'
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="hello.txt"\r\n'
+                'Content-Type: text/plain\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        request = urllib.request.Request(self.base + '/api/file/upload', data=body, method='POST',
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}',
+                     'Cookie': 'session_id=' + self.tokens[2]})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            self.assertEqual(response.status, 201)
+            uploaded = json.loads(response.read().decode())
+        self.assertEqual(uploaded['file_name'], 'hello.txt')
+        self.assertEqual(uploaded['user_id'], 2)
+        status, listing = self.call('GET', '/api/file/list', uid=2)
+        self.assertEqual(status, 200)
+        self.assertTrue(any(item['file_id'] == uploaded['file_id'] for item in listing['files']))
+        status, other = self.call('GET', '/api/file/list', uid=3)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(item['file_id'] == uploaded['file_id'] for item in other['files']))
+        self.assertEqual(self.call('GET', '/api/file/list', uid=None)[0], 401)
+        self.assertEqual(self.call('POST', '/api/file/upload', None, uid=None)[0], 401)
 
     def test_18_group_member_export(self):
         status, group = self.call('POST', '/api/group/create_group',

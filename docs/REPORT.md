@@ -57,6 +57,15 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 До текущего задания товары и роли использовали require_role; теперь переведены на пермишены (см. раздел выше).
 
+## Загрузка файлов
+
+Добавлены permissions file:read/file:write, таблица user_files с file_id, file_name, file_path, user_id, uploaded_at и FK на users.
+
+- POST `/api/file/upload` принимает multipart/form-data UploadFile, генерирует безопасное имя хранения, сохраняет файл в `storage/uploads` и записывает метаданные;
+- GET `/api/file/list` возвращает только файлы текущего пользователя.
+
+В тесте проверены upload text file, HTTP 201, метаданные, изоляция пользователя и 401 без сессии. Содержимое файла физически сохраняется, исходное имя хранится отдельно.
+
 ## Экспорт участников группы
 
 Добавлен GET `/api/group/export/{group_id}`. Endpoint формирует JSON вида `{"users": [...]}`, где каждый пользователь содержит user_id, user_first_name, user_last_name, user_login и user_email. HTTP-заголовок Content-Disposition скачивает файл `group_{id}_users.json`. Проверены Content-Type/attachment, точные поля, сортировка user_id, 404 для отсутствующей группы и 401 без сессии.

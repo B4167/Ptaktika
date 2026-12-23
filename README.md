@@ -45,6 +45,13 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 **Полный бэкап пересоздаёт ptaktika.** Для пустой базы можно применить database/schema.sql, но он не содержит строк данных. Публичный GitHub содержит только схему: реквизиты MySQL, полные дампы и действующие сессии в Git не публикуются. Исходный архив для преподавателя дополнительно содержит локальную конфигурацию для совместимости с предыдущими заданиями.
 
+## Загрузка файлов пользователя
+
+- POST `/api/file/upload` — multipart/form-data UploadFile, сохраняет файл в `storage/uploads` и метаданные в user_files;
+- GET `/api/file/list` — список файлов текущего авторизованного пользователя.
+
+Таблица user_files содержит file_id, file_name, file_path, user_id и FK на users. Доступ защищён file:read/file:write, текущий user_id берётся из session cookie, поэтому пользователи не видят чужие файлы.
+
 ## Экспорт участников группы
 
 - GET `/api/group/export/{group_id}` — скачивает JSON-файл `group_{group_id}_users.json` с объектом `{ "users": [...] }`.

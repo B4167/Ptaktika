@@ -37,3 +37,5 @@ class Permissions(Enum):
     GroupUpdate = "group:update"
     GroupDelete = "group:delete"
     GroupMembers = "group:members"
+    FileRead = "file:read"
+    FileWrite = "file:write"
