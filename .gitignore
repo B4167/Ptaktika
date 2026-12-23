@@ -9,3 +9,6 @@ logs/*.log
 tests/*.log
 backups/
 *.sql.tmp
+
+storage/uploads/*
+!storage/uploads/.gitkeep
