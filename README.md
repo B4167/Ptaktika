@@ -52,6 +52,14 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 Таблица user_files содержит file_id, file_name, file_path, user_id и FK на users. Доступ защищён file:read/file:write, текущий user_id берётся из session cookie, поэтому пользователи не видят чужие файлы.
 
+## UUID-ссылки на скачанные файлы
+
+- POST `/api/file/create_one_time_link/{file_id}` — владелец создаёт одноразовую UUID-ссылку; возвращает `{ "url": "..." }`.
+- POST `/api/file/create_permanent_link/{file_id}` — владелец создаёт постоянную UUID-ссылку; возвращает `{ "url": "..." }`.
+- GET `/api/file/download/{link_uuid}` — скачивает файл по UUID. Одноразовая ссылка после первого успешного скачивания возвращает 410; постоянная можно скачивать повторно.
+
+Ссылки и счётчик `download_count` хранятся в `file_links` с FK на `user_files`. Создание ссылки доступно только владельцу файла и требует file:write; скачивание работает по секретному UUID без сессии.
+
 ## Экспорт участников группы
 
 - GET `/api/group/export/{group_id}` — скачивает JSON-файл `group_{group_id}_users.json` с объектом `{ "users": [...] }`.

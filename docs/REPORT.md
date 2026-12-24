@@ -66,6 +66,16 @@ Enum `domain/roles/permissions.py` расширен с 4 до 20 значени�
 
 В тесте проверены upload text file, HTTP 201, метаданные, изоляция пользователя и 401 без сессии. Содержимое файла физически сохраняется, исходное имя хранится отдельно.
 
+## UUID-ссылки на файлы
+
+Добавлена таблица `file_links`: link_id, file_id FK на user_files, link_uuid UUID (UNIQUE), one_time, download_count, created_at, used_at.
+
+- POST `/api/file/create_one_time_link/{file_id}` — создаёт одноразовую ссылку; только владелец файла;
+- POST `/api/file/create_permanent_link/{file_id}` — создаёт постоянную ссылку; только владелец файла;
+- GET `/api/file/download/{link_uuid}` — скачивает файл по ключу UUID; одноразовая ссылка после первого скачивания недоступна (410), постоянная работает многократно.
+
+Оба генератора возвращают ровно `{"url": "..."}`. При успешном скачивании `download_count` атомарно увеличивается в базе; одноразовая ссылка дополнительно фиксирует `used_at`. Проверены 21 интеграционный тест, включая генерацию, повторное скачивание, счётчики, 410 для использованной ссылки, 404 и владельца файла.
+
 ## Экспорт участников группы
 
 Добавлен GET `/api/group/export/{group_id}`. Endpoint формирует JSON вида `{"users": [...]}`, где каждый пользователь содержит user_id, user_first_name, user_last_name, user_login и user_email. HTTP-заголовок Content-Disposition скачивает файл `group_{id}_users.json`. Проверены Content-Type/attachment, точные поля, сортировка user_id, 404 для отсутствующей группы и 401 без сессии.

@@ -93,6 +93,17 @@ class ApiTests(unittest.TestCase):
                     KEY user_files_user_idx(user_id),
                     CONSTRAINT user_files_user_fk FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS file_links (
+                    link_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    file_id INT NOT NULL,
+                    link_uuid CHAR(36) NOT NULL UNIQUE,
+                    one_time TINYINT(1) NOT NULL DEFAULT 0,
+                    download_count INT NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    used_at TIMESTAMP NULL DEFAULT NULL,
+                    KEY file_links_file_idx (file_id),
+                    CONSTRAINT file_links_file_fk FOREIGN KEY(file_id) REFERENCES user_files(file_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
                 from domain.roles.permissions import Permissions
                 q.execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=%s AND table_name='vacancy_applications' AND column_name='resume_id'", (cls.db,))
                 if q.fetchone()[0] == 0:
@@ -350,7 +361,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),49)
+        self.assertEqual(len(spec['paths']),52)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -715,6 +726,59 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(updated['product_name'], 'Form-updated coffee')
         self.assertEqual(updated['product_stock'], 7)
         self.assertEqual(self.call('DELETE', f'/api/product/delete_product/{product_id}', uid=1)[0], 200)
+
+
+    def test_20_file_links_uuid_and_download_counter(self):
+        import io
+        from urllib.parse import urlsplit
+        boundary = '----PtaktikaLinks' + uuid.uuid4().hex
+        payload = b'UUID link content: first and permanent copies'
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="links-test.txt"\r\n'
+                'Content-Type: text/plain\r\n\r\n').encode() + payload + f'\r\n--{boundary}--\r\n'.encode()
+        request = urllib.request.Request(self.base + '/api/file/upload', data=body, method='POST',
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}',
+                     'Cookie': 'session_id=' + self.tokens[2]})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            uploaded = json.loads(response.read().decode())
+        file_id = uploaded['file_id']
+        try:
+            # Only authenticated owner may generate a link.
+            self.assertEqual(self.call('POST', f'/api/file/create_one_time_link/{file_id}', uid=None)[0], 401)
+            self.assertEqual(self.call('POST', f'/api/file/create_one_time_link/{file_id}', uid=3)[0], 404)
+            status, one_link = self.call('POST', f'/api/file/create_one_time_link/{file_id}', uid=2)
+            self.assertEqual(status, 200, one_link)
+            self.assertEqual(set(one_link), {'url'})
+            self.assertIn('/api/file/download/', one_link['url'])
+            self.assertEqual(urlsplit(one_link['url']).path.rsplit('/', 1)[0], '/api/file/download')
+            with urllib.request.urlopen(one_link['url'], timeout=15) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), payload)
+                self.assertIn('attachment', response.headers.get('Content-Disposition', ''))
+            with self.assertRaises(urllib.error.HTTPError) as used:
+                urllib.request.urlopen(one_link['url'], timeout=15)
+            self.assertEqual(used.exception.code, 410)
+            with self.conn.cursor() as q:
+                q.execute('SELECT download_count, one_time, used_at FROM file_links WHERE file_id=%s AND one_time=1', (file_id,))
+                one_row = q.fetchone()
+            self.assertEqual(one_row[0], 1)
+            self.assertIsNotNone(one_row[2])
+
+            status, permanent = self.call('POST', f'/api/file/create_permanent_link/{file_id}', uid=2)
+            self.assertEqual(status, 200, permanent)
+            self.assertIn('/api/file/download/', permanent['url'])
+            for _ in range(2):
+                with urllib.request.urlopen(permanent['url'], timeout=15) as response:
+                    self.assertEqual(response.read(), payload)
+            with self.conn.cursor() as q:
+                q.execute('SELECT download_count FROM file_links WHERE file_id=%s AND one_time=0', (file_id,))
+                self.assertEqual(q.fetchone()[0], 2)
+            self.assertEqual(self.call('GET', '/api/file/download/not-a-uuid', uid=None)[0], 404)
+        finally:
+            with self.conn.cursor() as q:
+                q.execute('DELETE FROM user_files WHERE file_id=%s', (file_id,))
+            self.conn.commit()
+            path = ROOT / uploaded['file_path']
+            path.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':
