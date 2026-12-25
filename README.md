@@ -60,6 +60,16 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 Ссылки и счётчик `download_count` хранятся в `file_links` с FK на `user_files`. Создание ссылки доступно только владельцу файла и требует file:write; скачивание работает по секретному UUID без сессии.
 
+## Управление файлами и ссылками
+
+- DELETE `/api/file/delete_file/{file_id}` — удаляет запись `user_files` и физический файл из `storage/uploads`; связанные ссылки удаляются каскадно.
+- DELETE `/api/file/delete_link/{link_id}` — удаляет одну ссылку владельца файла.
+- DELETE `/api/file/delete_links/{file_id}` — удаляет все ссылки указанного файла владельца.
+- GET `/api/file/get_links?file_id=1&link_type=one_time` — список ссылок владельца с фильтром по `file_id` и типу.
+- POST `/api/file/create_expiring_link/{file_id}?expires_in_minutes=60&one_time=false` — создаёт ссылку с ограниченным сроком; после `expires_at` скачивание возвращает 410.
+
+Допустимые значения `link_type`: `permanent` (постоянные без срока), `one_time` (активные одноразовые), `expired_one_time`/`used_one_time` (использованные одноразовые), `expired` (ссылки с истёкшим сроком), `timed` (активные срочные), `all`. Возвращается `{"links": [...]}` с `url`, `expires_at`, `download_count` и `status`.
+
 ## Экспорт участников группы
 
 - GET `/api/group/export/{group_id}` — скачивает JSON-файл `group_{group_id}_users.json` с объектом `{ "users": [...] }`.

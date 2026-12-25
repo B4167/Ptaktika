@@ -98,10 +98,12 @@ class ApiTests(unittest.TestCase):
                     file_id INT NOT NULL,
                     link_uuid CHAR(36) NOT NULL UNIQUE,
                     one_time TINYINT(1) NOT NULL DEFAULT 0,
+                    expires_at TIMESTAMP NULL DEFAULT NULL,
                     download_count INT NOT NULL DEFAULT 0,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     used_at TIMESTAMP NULL DEFAULT NULL,
                     KEY file_links_file_idx (file_id),
+                    KEY file_links_expires_at_idx (expires_at),
                     CONSTRAINT file_links_file_fk FOREIGN KEY(file_id) REFERENCES user_files(file_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
                 from domain.roles.permissions import Permissions
@@ -361,7 +363,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),52)
+        self.assertEqual(len(spec['paths']),57)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -779,6 +781,90 @@ class ApiTests(unittest.TestCase):
             self.conn.commit()
             path = ROOT / uploaded['file_path']
             path.unlink(missing_ok=True)
+
+
+    def test_21_file_management_links_and_expiry(self):
+        from urllib.parse import urlsplit
+        boundary = '----PtaktikaManage' + uuid.uuid4().hex
+        content = b'file management and expiry content'
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="manage.txt"\r\n'
+                'Content-Type: text/plain\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        request = urllib.request.Request(self.base + '/api/file/upload', data=body, method='POST',
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}',
+                     'Cookie': 'session_id=' + self.tokens[2]})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            uploaded = json.loads(response.read().decode())
+        file_id = uploaded['file_id']
+
+        def download(url, expect=200):
+            try:
+                with urllib.request.urlopen(url, timeout=15) as r:
+                    self.assertEqual(r.status, expect)
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, expect)
+                return None
+
+        def link_row(link_uuid):
+            with self.conn.cursor() as q:
+                q.execute('SELECT link_id FROM file_links WHERE link_uuid=%s', (link_uuid,))
+                return q.fetchone()
+
+        try:
+            # Expiring link is downloadable until the expires_at timestamp.
+            status, timed = self.call('POST', f'/api/file/create_expiring_link/{file_id}?expires_in_minutes=60', uid=2)
+            self.assertEqual(status, 200, timed)
+            self.assertIn('expires_at', timed)
+            timed_uuid = urlsplit(timed['url']).path.rsplit('/', 1)[-1]
+            self.assertEqual(download(timed['url']), content)
+            status, timed_list = self.call('GET', f'/api/file/get_links?file_id={file_id}&link_type=timed', uid=2)
+            self.assertEqual(status, 200)
+            self.assertTrue(any(item['link_uuid'] == timed_uuid for item in timed_list['links']))
+            with self.conn.cursor() as q:
+                q.execute('UPDATE file_links SET expires_at=DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE link_uuid=%s', (timed_uuid,))
+            self.conn.commit()
+            self.assertEqual(download(timed['url'], 410), None)
+            status, expired = self.call('GET', f'/api/file/get_links?file_id={file_id}&link_type=expired', uid=2)
+            self.assertTrue(any(item['link_uuid'] == timed_uuid for item in expired['links']))
+
+            # One-time link becomes "expired_one_time" after one download.
+            status, one = self.call('POST', f'/api/file/create_one_time_link/{file_id}', uid=2)
+            self.assertEqual(status, 200, one)
+            one_uuid = urlsplit(one['url']).path.rsplit('/', 1)[-1]
+            self.assertEqual(download(one['url']), content)
+            self.assertEqual(download(one['url'], 410), None)
+            status, used = self.call('GET', f'/api/file/get_links?file_id={file_id}&link_type=expired_one_time', uid=2)
+            self.assertEqual(status, 200)
+            self.assertTrue(any(item['link_uuid'] == one_uuid for item in used['links']))
+
+            # Permanent link remains active and can be deleted separately.
+            status, permanent = self.call('POST', f'/api/file/create_permanent_link/{file_id}', uid=2)
+            permanent_uuid = urlsplit(permanent['url']).path.rsplit('/', 1)[-1]
+            self.assertEqual(download(permanent['url']), content)
+            status, permanent_list = self.call('GET', f'/api/file/get_links?file_id={file_id}&link_type=permanent', uid=2)
+            self.assertTrue(any(item['link_uuid'] == permanent_uuid for item in permanent_list['links']))
+            link_id = link_row(permanent_uuid)[0]
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_link/{link_id}', uid=3)[0], 404)
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_link/{link_id}', uid=2)[0], 200)
+            self.assertEqual(download(permanent['url'], 404), None)
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_links/{file_id}', uid=2)[1]['deleted'], 2)
+            self.assertEqual(self.call('GET', f'/api/file/get_links?file_id={file_id}', uid=2)[1]['links'], [])
+            self.assertEqual(self.call('GET', '/api/file/get_links?link_type=invalid', uid=2)[0], 400)
+
+            # Deleting a file removes DB row, physical file and links through FK cascade.
+            status, extra = self.call('POST', f'/api/file/create_permanent_link/{file_id}', uid=2)
+            self.assertEqual(status, 200, extra)
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_file/{file_id}', uid=None)[0], 401)
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_file/{file_id}', uid=3)[0], 404)
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_file/{file_id}', uid=2)[0], 200)
+            self.assertFalse((ROOT / uploaded['file_path']).exists())
+            self.assertEqual(self.call('GET', f'/api/file/get_links?file_id={file_id}', uid=2)[1]['links'], [])
+            self.assertEqual(self.call('DELETE', f'/api/file/delete_file/{file_id}', uid=2)[0], 404)
+        finally:
+            with self.conn.cursor() as q:
+                q.execute('DELETE FROM user_files WHERE file_id=%s', (file_id,))
+            self.conn.commit()
+            (ROOT / uploaded['file_path']).unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

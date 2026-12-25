@@ -32,12 +32,14 @@ CREATE TABLE `file_links` (
   `file_id` int NOT NULL,
   `link_uuid` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `one_time` tinyint(1) NOT NULL DEFAULT '0',
+  `expires_at` timestamp NULL DEFAULT NULL,
   `download_count` int NOT NULL DEFAULT '0',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `used_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`link_id`),
   UNIQUE KEY `link_uuid` (`link_uuid`),
   KEY `file_links_file_idx` (`file_id`),
+  KEY `file_links_expires_at_idx` (`expires_at`),
   CONSTRAINT `file_links_file_fk` FOREIGN KEY (`file_id`) REFERENCES `user_files` (`file_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
