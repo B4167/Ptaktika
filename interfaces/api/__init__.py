@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from .cart_router import router as cart_router
+from .car_router import router as car_router
 from .group_router import router as group_router
 from .file_router import router as file_router
 from .chat_router import router as chat_router
@@ -29,3 +30,4 @@ router.include_router(resume_router)
 router.include_router(group_router)
 
 router.include_router(file_router)
+router.include_router(car_router)

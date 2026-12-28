@@ -76,6 +76,16 @@ SOURCE C:/path/to/Ptaktika_backup.sql;
 
 Каждый элемент содержит только `user_id`, `user_first_name`, `user_last_name`, `user_login`, `user_email`. Доступ защищён `group:read`; неизвестная группа возвращает 404.
 
+## Автомобили (cars)
+
+- POST `/api/car/create_car` — создание машины;
+- GET `/api/car/get_cars` — список всех машин;
+- GET `/api/car/get_car/{car_id}` — машина по ID;
+- PUT `/api/car/update_car/{car_id}` — обновление;
+- DELETE `/api/car/delete_car/{car_id}` — удаление.
+
+Поля: car_brand, car_model, car_year, car_color, car_price, car_mileage, car_description, car_is_available. Права: car:read для всех авторизованных ролей, car:write/update/delete для Administrator и Moderator.
+
 ## Группы пользователей
 
 - GET `/api/group/get_groups` — только id, название, описание всех групп;

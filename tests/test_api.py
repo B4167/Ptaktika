@@ -106,6 +106,19 @@ class ApiTests(unittest.TestCase):
                     KEY file_links_expires_at_idx (expires_at),
                     CONSTRAINT file_links_file_fk FOREIGN KEY(file_id) REFERENCES user_files(file_id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+                q.execute("""CREATE TABLE IF NOT EXISTS cars (
+                    car_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    car_brand VARCHAR(100) NOT NULL,
+                    car_model VARCHAR(100) NOT NULL,
+                    car_year INT NOT NULL,
+                    car_color VARCHAR(50) DEFAULT NULL,
+                    car_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                    car_mileage INT NOT NULL DEFAULT 0,
+                    car_description VARCHAR(500) DEFAULT NULL,
+                    car_is_available TINYINT(1) NOT NULL DEFAULT 1,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
                 from domain.roles.permissions import Permissions
                 q.execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=%s AND table_name='vacancy_applications' AND column_name='resume_id'", (cls.db,))
                 if q.fetchone()[0] == 0:
@@ -122,8 +135,8 @@ class ApiTests(unittest.TestCase):
                               (permission.value,))
                 role_links = {
                     1: [p.value for p in Permissions],
-                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite')],
-                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite')],
+                    2: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite','CarRead')],
+                    3: [p.value for p in Permissions if p.name in ('UserRead','MenuRead','RoleRead','ProductRead','ProductWrite','ProductUpdate','ProductDelete','CartRead','CartWrite','CartUpdate','CartDelete','VacancyRead','VacancyWrite','VacancyUpdate','VacancyDelete','VacancyArchive','VacancyApply','ResumeRead','ResumeWrite','ResumeUpdate','ResumeDelete','FileRead','FileWrite','CarRead','CarWrite','CarUpdate','CarDelete')],
                 }
                 for role_id, names in role_links.items():
                     for permission_name in names:
@@ -347,10 +360,10 @@ class ApiTests(unittest.TestCase):
                                                    'product:delete', 'cart:read', 'cart:write',
                                                    'cart:update', 'cart:delete', 'vacancy:read',
                                                    'vacancy:write', 'vacancy:update', 'vacancy:delete',
-                                                   'vacancy:archive', 'vacancy:apply', 'group:read', 'group:write', 'group:update', 'group:delete', 'group:members', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write'},
+                                                   'vacancy:archive', 'vacancy:apply', 'group:read', 'group:write', 'group:update', 'group:delete', 'group:members', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write', 'car:read', 'car:write', 'car:update', 'car:delete'},
                                      'User': {'user:read', 'menu:read', 'role:read', 'product:read',
                                               'cart:read', 'cart:write', 'cart:update', 'cart:delete',
-                                              'vacancy:read', 'vacancy:apply', 'group:read', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write'}})
+                                              'vacancy:read', 'vacancy:apply', 'group:read', 'resume:read', 'resume:write', 'resume:update', 'resume:delete', 'file:read', 'file:write', 'car:read'}})
 
     def test_10_menu_and_openapi(self):
         _, a=self.call('GET','/api/menu/get_menu_items_by_user/1')
@@ -363,7 +376,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT',f'/api/menu/update_menu_item/{mid}',{'menu_item_name':'Updated'})[0],200)
         self.assertEqual(self.call('DELETE',f'/api/menu/delete_menu_item/{mid}')[0],200)
         _, spec=self.call('GET','/openapi.json',uid=None)
-        self.assertEqual(len(spec['paths']),57)
+        self.assertEqual(len(spec['paths']),62)
         self.assertIn('/api/chat/',spec['paths'])
         self.assertIn('/api/user-form/',spec['paths'])
         self.assertIn('/api/product-form/create',spec['paths'])
@@ -865,6 +878,49 @@ class ApiTests(unittest.TestCase):
                 q.execute('DELETE FROM user_files WHERE file_id=%s', (file_id,))
             self.conn.commit()
             (ROOT / uploaded['file_path']).unlink(missing_ok=True)
+
+
+    def test_22_cars_crud(self):
+        payload = {
+            'car_brand': 'Toyota', 'car_model': 'Camry', 'car_year': 2023,
+            'car_color': 'Чёрный', 'car_price': 2500000.00,
+            'car_mileage': 12000, 'car_description': 'Учебный автомобиль',
+            'car_is_available': True,
+        }
+        self.assertEqual(self.call('GET', '/api/car/get_cars', uid=None)[0], 401)
+        self.assertEqual(self.call('POST', '/api/car/create_car', payload, uid=2)[0], 403)
+        status, car = self.call('POST', '/api/car/create_car', payload, uid=1)
+        self.assertEqual(status, 201, car)
+        car_id = car['car_id']
+        self.assertEqual(car['car_brand'], 'Toyota')
+        self.assertEqual(car['car_model'], 'Camry')
+        self.assertEqual(car['car_year'], 2023)
+
+        status, listing = self.call('GET', '/api/car/get_cars', uid=2)
+        self.assertEqual(status, 200)
+        self.assertTrue(any(item['car_id'] == car_id for item in listing['cars']))
+        status, detail = self.call('GET', f'/api/car/get_car/{car_id}', uid=2)
+        self.assertEqual(status, 200)
+        self.assertEqual(detail['car_model'], 'Camry')
+        self.assertEqual(self.call('GET', '/api/car/get_car/999999', uid=2)[0], 404)
+
+        changed = dict(payload, car_brand='BMW', car_model='X5', car_year=2024,
+                       car_price=4200000.50, car_is_available=False)
+        self.assertEqual(self.call('PUT', f'/api/car/update_car/{car_id}', changed, uid=2)[0], 403)
+        status, updated = self.call('PUT', f'/api/car/update_car/{car_id}', changed, uid=3)
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated['car_brand'], 'BMW')
+        self.assertEqual(updated['car_model'], 'X5')
+        self.assertEqual(updated['car_year'], 2024)
+        self.assertFalse(updated['car_is_available'])
+        self.assertEqual(self.call('PUT', '/api/car/update_car/999999', changed, uid=1)[0], 404)
+        self.assertEqual(self.call('POST', '/api/car/create_car',
+                                   dict(payload, car_year=1700), uid=1)[0], 422)
+
+        self.assertEqual(self.call('DELETE', f'/api/car/delete_car/{car_id}', uid=2)[0], 403)
+        self.assertEqual(self.call('DELETE', f'/api/car/delete_car/{car_id}', uid=1)[0], 200)
+        self.assertEqual(self.call('GET', f'/api/car/get_car/{car_id}', uid=2)[0], 404)
+        self.assertEqual(self.call('DELETE', f'/api/car/delete_car/{car_id}', uid=1)[0], 404)
 
 
 if __name__ == '__main__':

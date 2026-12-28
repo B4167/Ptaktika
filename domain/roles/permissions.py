@@ -39,3 +39,7 @@ class Permissions(Enum):
     GroupMembers = "group:members"
     FileRead = "file:read"
     FileWrite = "file:write"
+    CarRead = "car:read"
+    CarWrite = "car:write"
+    CarUpdate = "car:update"
+    CarDelete = "car:delete"
